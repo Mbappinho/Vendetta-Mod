@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "pools": {
+    "default": {
+      "first": ["Dale", "Marco", "Trey", "Hector", "Wade", "Luis", "Curtis", "Andre", "Rudy", "Silas"],
+      "last": ["Harlan", "Ocampo", "Briggs", "Delacroix", "Stroud", "Varela", "Pruitt", "Mercer", "Lusk", "Fontaine"],
+      "nicknames": ["Le Muet", "Deux-Doigts", "Petit Lait", "Sans-Visage", "La Rouille", "Coup-de-Sang", "Le Prêcheur", "Trois-Vies"]
+    },
+    "saltwater_kings": {
+      "first": ["Ricky", "Teo", "Manny", "Joel", "Reuben", "Ivan", "Nico", "Abel", "Chris", "Danny", "Felix", "Gus"],
+      "last": ["Vasquez", "Calloway", "Reyes", "Duarte", "Kingsley", "Batiste", "Moreau", "Salcedo", "Whitlock", "Ferro", "Laine", "Pardo"],
+      "nicknames": ["Deux-Doigts", "Marée Basse", "Le Requin", "Sel", "Hélice", "Corail", "Le Phare", "Vingt Nœuds", "La Bouée", "Grand Large"]
+    },
+    "gator_hollow": {
+      "first": ["Boyd", "Clem", "Earl", "Jody", "Luther", "Royce", "Wyatt", "Dwayne", "Hank", "Otis", "Lyle", "Cody"],
+      "last": ["Tucker", "Haskins", "Boudreaux", "McCray", "Pettit", "Dupree", "Gaines", "Holloway", "Crowe", "Sutter", "Byrd", "Rigby"],
+      "nicknames": ["Mâchoire", "Le Héron", "Boue", "Gros Calibre", "Trois-Doigts", "Le Pasteur", "Moustique", "Cuir", "La Vase", "Croc"]
+    },
+    "law": {
+      "first": ["Frank", "Diane", "Ray", "Alicia", "Tom", "Vera", "Glenn", "Nadia", "Walt", "Irene"],
+      "last": ["Kowalski", "Hale", "Brennan", "Ortega", "Lindqvist", "Shaw", "Okafor", "Pruett", "Gallo", "Strand"],
+      "nicknames": ["Le Limier", "Bulldog", "Patience", "Le Notaire", "Radar", "Sans-Sommeil", "La Grille", "Pitbull"]
+    }
+  }
+}

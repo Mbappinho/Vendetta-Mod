@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "traits": [
+    {
+      "id": "grudging",
+      "name": { "fr": "Rancunier", "en": "Grudging" },
+      "group": "memory",
+      "effects": { "hateGainMultiplier": 1.5, "hateDecayMultiplier": 0.5 }
+    },
+    {
+      "id": "forgetful",
+      "name": { "fr": "Tête en l'air", "en": "Forgetful" },
+      "group": "memory",
+      "effects": { "hateGainMultiplier": 0.8, "hateDecayMultiplier": 1.5 }
+    },
+    {
+      "id": "cautious",
+      "name": { "fr": "Prudent", "en": "Cautious" },
+      "group": "courage",
+      "effects": { "fleeHealthRatio": 0.4, "returnWeights": { "ambush": 2.0, "hunt": 0.5 } }
+    },
+    {
+      "id": "hothead",
+      "name": { "fr": "Tête brûlée", "en": "Hothead" },
+      "group": "courage",
+      "effects": { "fleeHealthRatio": 0.0, "powerBonus": 1, "returnWeights": { "hunt": 2.0 } }
+    },
+    {
+      "id": "braggart",
+      "name": { "fr": "Vantard", "en": "Braggart" },
+      "group": "speech",
+      "effects": { "earlyTauntDistance": 150 }
+    },
+    {
+      "id": "paranoid",
+      "name": { "fr": "Paranoïaque", "en": "Paranoid" },
+      "group": "escort",
+      "effects": { "extraBodyguards": 1 }
+    },
+    {
+      "id": "marksman",
+      "name": { "fr": "Tireur d'élite", "en": "Marksman" },
+      "group": "combat",
+      "effects": { "accuracyBonus": 0.2, "returnWeights": { "ambush": 1.5 } }
+    },
+    {
+      "id": "brawler",
+      "name": { "fr": "Cogneur", "en": "Brawler" },
+      "group": "combat",
+      "effects": { "powerBonus": 1, "returnWeights": { "hunt": 1.5 } }
+    },
+    {
+      "id": "unkillable",
+      "name": { "fr": "Increvable", "en": "Unkillable" },
+      "group": "survival",
+      "weight": 0.5,
+      "effects": { "cheatDeathChance": 0.8, "cheatDeathMaxUses": 1 }
+    },
+    {
+      "id": "vindictive",
+      "name": { "fr": "Vindicatif", "en": "Vindictive" },
+      "group": "target",
+      "effects": { "canTargetOtherProtagonist": true, "desireMultiplier": 1.2 }
+    },
+    {
+      "id": "fear_fire",
+      "name": { "fr": "Peur du feu", "en": "Afraid of fire" },
+      "group": "fear",
+      "weight": 0,
+      "effects": { "fleeHealthRatio": 0.6 }
+    },
+    {
+      "id": "hates_cars",
+      "name": { "fr": "Haine des voitures", "en": "Hates cars" },
+      "group": "fear",
+      "weight": 0,
+      "effects": { "hateGainMultiplier": 1.2 }
+    }
+  ]
+}

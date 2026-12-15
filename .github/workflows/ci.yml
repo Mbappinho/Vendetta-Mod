@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore Vendetta.sln
+      - name: Build
+        run: dotnet build Vendetta.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test Vendetta.sln --configuration Release --no-build --verbosity normal --collect:"XPlat Code Coverage"
+      - name: Simulation (50 seeds x 3 profiles x 200 days, 16 invariants)
+        run: dotnet run --project src/Vendetta.Sim --configuration Release --no-build -- --seeds 50 --days 200 --chronicles 1 --out sim-out
+      - name: Simulation summary
+        if: always()
+        run: |
+          if [ -f sim-out/summary.md ]; then cat sim-out/summary.md; cat sim-out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          for f in sim-out/chronicle-balanced-1.md; do [ -f "$f" ] && head -n 60 "$f"; done; true
+      - name: Simulation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-report
+          path: sim-out
+          if-no-files-found: ignore

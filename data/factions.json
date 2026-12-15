@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "factions": [
+    {
+      "id": "saltwater_kings",
+      "displayName": "Saltwater Kings",
+      "kind": "Gang",
+      "flavor": "Contrebandiers des Keys, bateaux rapides et armes légères",
+      "zones": ["leonida_keys", "vice_city"],
+      "ranks": [
+        { "id": "soldier", "name": "Soldat", "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
+        { "id": "lieutenant", "name": "Lieutenant", "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
+        { "id": "boss", "name": "Chef", "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
+      ],
+      "preferredWeapons": ["pistol", "smg"],
+      "preferredVehicles": ["speedboat", "sports_car"],
+      "adapterKeys": {
+        "gta6": { "groups": [], "models": [], "spawnModels": ["ie_gange_m_00"] }
+      }
+    },
+    {
+      "id": "gator_hollow",
+      "displayName": "Gator Hollow Boys",
+      "kind": "Gang",
+      "flavor": "Clan des marais, fusils de chasse et pick-up",
+      "zones": ["grassrivers", "ambrosia"],
+      "ranks": [
+        { "id": "soldier", "name": "Soldat", "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
+        { "id": "lieutenant", "name": "Lieutenant", "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
+        { "id": "boss", "name": "Chef", "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
+      ],
+      "preferredWeapons": ["shotgun", "rifle"],
+      "preferredVehicles": ["pickup", "airboat"],
+      "adapterKeys": {
+        "gta6": { "groups": [], "models": [], "spawnModels": ["ie_gange_m_00"] }
+      }
+    },
+    {
+      "id": "law",
+      "displayName": "Forces de l'ordre",
+      "kind": "Police",
+      "zones": ["*"],
+      "maxActive": 1,
+      "ranks": [
+        { "id": "officer", "name": "Agent", "slots": 1, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 1, "withVehicle": true, "basePower": 5 },
+        { "id": "sergeant", "name": "Sergent", "slots": 1, "escapesAt": 2, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": true, "basePower": 8 },
+        { "id": "detective", "name": "Inspecteur", "slots": 1, "escapesAt": 4, "returnCooldownDays": 2, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 11 },
+        { "id": "captain", "name": "Capitaine", "slots": 1, "escapesAt": 7, "returnCooldownDays": 2, "escortMin": 3, "escortMax": 4, "withVehicle": true, "basePower": 14 }
+      ],
+      "preferredWeapons": ["pistol", "rifle"],
+      "preferredVehicles": ["police_car", "unmarked_car"],
+      "adapterKeys": {
+        "gta6": { "groups": [], "models": [], "spawnModels": [] }
+      }
+    }
+  ]
+}
