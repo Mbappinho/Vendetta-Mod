@@ -1,7 +1,9 @@
 name: Release
 
-# Builds the GTA 6 mod on Windows and attaches it to an existing release (draft or published),
-# as Vendetta-<version>-gta6.zip. Run it by hand from the Actions tab with the release's tag.
+# Builds the GTA 6 mod on Windows and attaches it to the release of the given tag, as
+# Vendetta-<version>-gta6.zip. When that release does not exist yet, it is created as a draft
+# pre-release, with .github/release-notes/<tag>.md as its text. Run it by hand from the Actions tab.
+# The ScriptHook VI files (DLL and native table, source) are added to the draft by hand.
 on:
   workflow_dispatch:
     inputs:
@@ -40,8 +42,16 @@ jobs:
           Set-Content -Path "$out/vendetta/VERSION" -Value "$version ${{ github.sha }}"
           Compress-Archive -Path "$out/*" -DestinationPath "build/Vendetta-$version-gta6.zip" -Force
           "ZIP=build/Vendetta-$version-gta6.zip" >> $env:GITHUB_ENV
-      - name: Attach to the release
+      - name: Attach to the release (created as a draft pre-release if missing)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ inputs.tag }}" "$ZIP" --clobber --repo "${{ github.repository }}"
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            notes=".github/release-notes/$TAG.md"
+            [ -f "$notes" ] || { echo "$notes is missing"; exit 1; }
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+              --target "$GITHUB_SHA" --title "Vendetta ${TAG#v} (pre-release)" --notes-file "$notes"
+          fi
+          gh release upload "$TAG" "$ZIP" --clobber --repo "$GITHUB_REPOSITORY"
