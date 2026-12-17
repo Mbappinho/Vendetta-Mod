@@ -55,6 +55,9 @@ public sealed class CombatResolved : GameEvent
 
     public string? Zone { get; set; }
 
+    /// <summary>Street name where the fight happened, or null when the adapter cannot read it.</summary>
+    public string? Street { get; set; }
+
     public string? WeaponCategory { get; set; }
 }
 

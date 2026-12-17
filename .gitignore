@@ -7,3 +7,5 @@ obj/
 TestResults/
 *.swp
 report/
+build/
+sim-out/

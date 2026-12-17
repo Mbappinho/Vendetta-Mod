@@ -5,6 +5,7 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Serialization;
+using Vendetta.Core.Dialogue;
 
 namespace Vendetta.Core.Data;
 
@@ -20,13 +21,16 @@ public sealed class DataValidationException : Exception
     public IReadOnlyList<string> Errors { get; }
 }
 
-/// <summary>Loads and validates factions.json, traits.json, names.json and balance.json.</summary>
+/// <summary>Loads and validates factions.json, traits.json, names.json, balance.json and taunts.json (optional).</summary>
 public static class DataLoader
 {
     public const string FactionsFile = "factions.json";
     public const string TraitsFile = "traits.json";
     public const string NamesFile = "names.json";
     public const string BalanceFileName = "balance.json";
+
+    /// <summary>Optional: without it, rivals say nothing.</summary>
+    public const string TauntsFile = "taunts.json";
 
     /// <summary>
     /// Shared JSON settings: camelCase names, enums as strings, and unknown properties rejected
@@ -55,23 +59,25 @@ public static class DataLoader
             ReadFile(directory, FactionsFile),
             ReadFile(directory, TraitsFile),
             ReadFile(directory, NamesFile),
-            ReadFile(directory, BalanceFileName));
+            ReadFile(directory, BalanceFileName),
+            File.Exists(Path.Combine(directory, TauntsFile)) ? ReadFile(directory, TauntsFile) : null);
     }
 
-    public static GameData LoadFromText(string factionsJson, string traitsJson, string namesJson, string balanceJson)
+    public static GameData LoadFromText(string factionsJson, string traitsJson, string namesJson, string balanceJson, string? tauntsJson = null)
     {
         var errors = new List<string>();
         FactionFile? factions = Parse<FactionFile>(FactionsFile, factionsJson, errors);
         TraitFile? traits = Parse<TraitFile>(TraitsFile, traitsJson, errors);
         NameFile? names = Parse<NameFile>(NamesFile, namesJson, errors);
         BalanceFile? balance = Parse<BalanceFile>(BalanceFileName, balanceJson, errors);
+        TauntFile? taunts = tauntsJson == null ? new TauntFile() : Parse<TauntFile>(TauntsFile, tauntsJson, errors);
 
-        if (errors.Count > 0 || factions == null || traits == null || names == null || balance == null)
+        if (errors.Count > 0 || factions == null || traits == null || names == null || balance == null || taunts == null)
         {
             throw new DataValidationException(errors);
         }
 
-        var data = new GameData(factions, traits, names, balance);
+        var data = new GameData(factions, traits, names, balance, taunts);
         errors.AddRange(DataValidator.Validate(data));
         if (errors.Count > 0)
         {

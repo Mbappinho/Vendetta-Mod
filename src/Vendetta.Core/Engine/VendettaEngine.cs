@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Vendetta.Core.Bridge;
 using Vendetta.Core.Data;
+using Vendetta.Core.Dialogue;
 using Vendetta.Core.Encounters;
 using Vendetta.Core.Genesis;
 using Vendetta.Core.Randomness;
@@ -40,7 +41,8 @@ public sealed class VendettaEngine
         Desire = new RevengeDesire(data, balance);
         Resolver = new EncounterResolver(data, balance, Registry, Genesis, Rng);
         Cards = new RivalCardBuilder(data);
-        Director = new EncounterDirector(data, balance, Registry, Desire, Resolver, Cards, Rng);
+        Taunts = new TauntDirector(data.Taunts, Rng);
+        Director = new EncounterDirector(data, balance, Registry, Desire, Resolver, Cards, Rng) { Taunts = Taunts };
     }
 
     public GameData Data { get; }
@@ -64,6 +66,9 @@ public sealed class VendettaEngine
     public RivalCardBuilder Cards { get; }
 
     public EncounterDirector Director { get; }
+
+    /// <summary>What rivals say. Its <see cref="TauntDirector.Language"/> follows the adapter's setting.</summary>
+    public TauntDirector Taunts { get; }
 
     /// <summary>The "genesis" subsystem of vendetta.ini.</summary>
     public bool GenesisEnabled { get; set; } = true;

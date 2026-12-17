@@ -1,0 +1,47 @@
+name: Release
+
+# Builds the GTA 6 mod on Windows and attaches it to an existing release (draft or published),
+# as Vendetta-<version>-gta6.zip. Run it by hand from the Actions tab with the release's tag.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release to attach the mod to (for example v0.2.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  gta6-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Native core
+        run: dotnet publish src/Vendetta.Native -c Release -r win-x64 -o build/native
+      - name: Configure
+        run: cmake -S adapters/gta6 -B build/gta6 -A x64 -DVENDETTA_NATIVE_DIR="${{ github.workspace }}/build/native"
+      - name: Build
+        run: cmake --build build/gta6 --config Release --parallel
+      - name: Test (simulator and native self-test)
+        run: ctest --test-dir build/gta6 -C Release --output-on-failure
+      - name: Zip
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.tag }}".TrimStart('v')
+          $out = "build/package"
+          New-Item -ItemType Directory -Force "$out/vendetta/data" | Out-Null
+          Copy-Item build/gta6/shvi/plugins/vendetta.asi "$out/"
+          Copy-Item build/gta6/shvi/plugins/vendetta/Vendetta.Native.dll "$out/vendetta/"
+          Copy-Item build/gta6/shvi/plugins/vendetta/data/*.json "$out/vendetta/data/"
+          Set-Content -Path "$out/vendetta/VERSION" -Value "$version ${{ github.sha }}"
+          Compress-Archive -Path "$out/*" -DestinationPath "build/Vendetta-$version-gta6.zip" -Force
+          "ZIP=build/Vendetta-$version-gta6.zip" >> $env:GITHUB_ENV
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ inputs.tag }}" "$ZIP" --clobber --repo "${{ github.repository }}"

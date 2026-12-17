@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The core and the GTA 6 adapter compiled into one native library (NativeAOT): the ScriptHook VI plugin
+    loads it with no .NET install on the player's PC. Publish: dotnet publish -c Release -r win-x64
+    (or linux-x64 for the ScriptHook VI simulator). Its C interface is adapters/gta6/include/vendetta_abi.h.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Vendetta.Native</RootNamespace>
+    <AssemblyName>Vendetta.Native</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <!-- Newtonsoft.Json reads the data and the saves by reflection: every type it may meet is kept whole. -->
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Vendetta.Adapter.Gta6\Vendetta.Adapter.Gta6.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Vendetta.Core" />
+    <TrimmerRootAssembly Include="Vendetta.Adapter.Gta6" />
+    <TrimmerRootAssembly Include="Newtonsoft.Json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vendetta.Adapter.Gta6.Tests" />
+  </ItemGroup>
+
+</Project>

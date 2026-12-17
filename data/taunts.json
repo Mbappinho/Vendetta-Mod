@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "repeatGap": 10,
+  "fallbackToNeutral": true,
+  "hurtHealth": 0.5,
+  "traitTones": {
+    "braggart": "boastful",
+    "hothead": "brutal",
+    "brawler": "brutal",
+    "cautious": "cold",
+    "paranoid": "cold",
+    "marksman": "cold",
+    "grudging": "grudging",
+    "vindictive": "grudging"
+  },
+  "lines": [
+    {
+      "situation": "returnWounded",
+      "tone": "boastful",
+      "fr": "Tu m'as touché une fois, il y a {jours} jours. Tout le quartier en parle encore… pour se foutre de toi.",
+      "en": "You clipped me once, {days} days ago. The whole block still talks about it… laughing at you."
+    },
+    {
+      "situation": "returnWounded",
+      "tone": "brutal",
+      "fr": "Tu m'as troué la peau, connard. Maintenant c'est ton tour.",
+      "en": "You put a hole in me, asshole. Your turn now."
+    },
+    {
+      "situation": "returnWounded",
+      "tone": "cold",
+      "fr": "{jours} jours de convalescence. J'ai eu le temps de penser à toi.",
+      "en": "{days} days healing. Plenty of time to think about you."
+    },
+    {
+      "situation": "returnWounded",
+      "tone": "grudging",
+      "fr": "Je sens encore ta balle quand il pleut. Chaque fois, je pense à toi.",
+      "en": "I still feel your bullet when it rains. Every time, I think of you."
+    },
+    {
+      "situation": "returnWounded",
+      "tone": "neutral",
+      "fr": "Tu te souviens de moi ? Moi je me souviens très bien de toi.",
+      "en": "Remember me? I sure as hell remember you."
+    },
+    {
+      "situation": "returnFled",
+      "tone": "boastful",
+      "fr": "Je suis parti, ouais. Pour revenir avec un plus gros flingue.",
+      "en": "Sure, I walked. Came back with a bigger gun."
+    },
+    {
+      "situation": "returnFled",
+      "tone": "brutal",
+      "fr": "J'ai pas fui, j'ai pris de l'élan. Bouge pas.",
+      "en": "I didn't run, I took a run-up. Hold still."
+    },
+    {
+      "situation": "returnFled",
+      "tone": "cold",
+      "fr": "J'ai reculé pour mieux te regarder. Maintenant je sais comment tu bouges.",
+      "en": "I stepped back to watch you. Now I know how you move."
+    },
+    {
+      "situation": "returnFled",
+      "tone": "grudging",
+      "fr": "Tu m'as fait courir comme un chien sur {rue}. Plus jamais.",
+      "en": "You had me running like a dog down {street}. Never again."
+    },
+    {
+      "situation": "returnFled",
+      "tone": "neutral",
+      "fr": "La dernière fois j'ai filé. Cette fois je reste.",
+      "en": "Last time I bailed. This time I'm staying."
+    },
+    {
+      "situation": "returnKilledPlayer",
+      "tone": "boastful",
+      "fr": "La dernière fois, t'as embrassé le bitume. Je l'ai raconté à tout le monde.",
+      "en": "Last time you kissed the pavement. I told everyone."
+    },
+    {
+      "situation": "returnKilledPlayer",
+      "tone": "brutal",
+      "fr": "Je t'ai déjà couché une fois. Je vais pas me gêner.",
+      "en": "I already put you down once. I won't hold back."
+    },
+    {
+      "situation": "returnKilledPlayer",
+      "tone": "cold",
+      "fr": "Tu es resté par terre la dernière fois. Cette fois, je reste pour regarder.",
+      "en": "You stayed down last time. This time I'll stay and watch."
+    },
+    {
+      "situation": "returnKilledPlayer",
+      "tone": "grudging",
+      "fr": "Une fois, ça suffit pas. Pas après ce que tu m'as fait.",
+      "en": "Once isn't enough. Not after what you did to me."
+    },
+    {
+      "situation": "returnKilledPlayer",
+      "tone": "neutral",
+      "fr": "Encore toi ? T'as pas compris la dernière fois ?",
+      "en": "You again? Didn't get the message last time?"
+    },
+    {
+      "situation": "returnLeftForDead",
+      "tone": "boastful",
+      "fr": "Tu m'as laissé pour mort. Mauvaise idée, je suis increvable.",
+      "en": "You left me for dead. Bad call, I don't die."
+    },
+    {
+      "situation": "returnLeftForDead",
+      "tone": "brutal",
+      "fr": "Tu croyais m'avoir buté ? Raté, fils de pute.",
+      "en": "Thought you killed me? Missed, motherfucker."
+    },
+    {
+      "situation": "returnLeftForDead",
+      "tone": "cold",
+      "fr": "Ils m'ont recousu en six heures. Toi, il t'en faudra plus.",
+      "en": "They stitched me up in six hours. You'll need longer."
+    },
+    {
+      "situation": "returnLeftForDead",
+      "tone": "grudging",
+      "fr": "J'ai vu le noir à cause de toi. Je suis revenu juste pour ça.",
+      "en": "I saw black because of you. I came back for this alone."
+    },
+    {
+      "situation": "returnLeftForDead",
+      "tone": "neutral",
+      "fr": "Surprise. Je suis toujours là.",
+      "en": "Surprise. Still breathing."
+    },
+    {
+      "situation": "returnFought",
+      "tone": "boastful",
+      "fr": "On a pas fini notre petite discussion, toi et moi.",
+      "en": "We didn't finish our little talk, you and me."
+    },
+    {
+      "situation": "returnFought",
+      "tone": "brutal",
+      "fr": "Toi ! Je t'ai cherché partout.",
+      "en": "You! I've been looking everywhere for you."
+    },
+    {
+      "situation": "returnFought",
+      "tone": "cold",
+      "fr": "Je t'ai suivi depuis {rue}. Tu ne regardes jamais derrière toi.",
+      "en": "Followed you from {street}. You never check behind you."
+    },
+    {
+      "situation": "returnFought",
+      "tone": "grudging",
+      "fr": "J'oublie jamais une tête. Surtout la tienne.",
+      "en": "I never forget a face. Especially yours."
+    },
+    {
+      "situation": "returnFought",
+      "tone": "neutral",
+      "fr": "On se recroise enfin.",
+      "en": "We meet again."
+    },
+    {
+      "situation": "badlyHurt",
+      "tone": "boastful",
+      "fr": "Joli tir. Le dernier que tu feras.",
+      "en": "Nice shot. Your last one."
+    },
+    {
+      "situation": "badlyHurt",
+      "tone": "brutal",
+      "fr": "Putain ! Tu vas me le payer !",
+      "en": "Fuck! You'll pay for that!"
+    },
+    {
+      "situation": "badlyHurt",
+      "tone": "cold",
+      "fr": "Ça, je m'en souviendrai.",
+      "en": "I'll remember that."
+    },
+    {
+      "situation": "badlyHurt",
+      "tone": "grudging",
+      "fr": "Encore ? Tu rajoutes une ligne à ta dette.",
+      "en": "Again? You just added to your debt."
+    },
+    {
+      "situation": "badlyHurt",
+      "tone": "neutral",
+      "fr": "Merde… Je suis touché.",
+      "en": "Shit… I'm hit."
+    },
+    {
+      "situation": "flees",
+      "tone": "boastful",
+      "fr": "Profite, c'est la dernière fois que tu me vois de dos.",
+      "en": "Enjoy it, last time you'll see my back."
+    },
+    {
+      "situation": "flees",
+      "tone": "brutal",
+      "fr": "C'est pas fini, tu m'entends ? C'est pas fini !",
+      "en": "This ain't over, you hear me? It ain't over!"
+    },
+    {
+      "situation": "flees",
+      "tone": "cold",
+      "fr": "On se reverra. Quand je l'aurai décidé.",
+      "en": "We'll meet again. When I say so."
+    },
+    {
+      "situation": "flees",
+      "tone": "grudging",
+      "fr": "Je reviendrai. Je reviens toujours.",
+      "en": "I'll be back. I always come back."
+    },
+    {
+      "situation": "flees",
+      "tone": "neutral",
+      "fr": "Je me tire !",
+      "en": "I'm out of here!"
+    },
+    {
+      "situation": "killsPlayer",
+      "tone": "boastful",
+      "fr": "Trop facile. Ils vont adorer cette histoire.",
+      "en": "Too easy. They're gonna love this story."
+    },
+    {
+      "situation": "killsPlayer",
+      "tone": "brutal",
+      "fr": "Reste par terre, sac à merde.",
+      "en": "Stay down, piece of shit."
+    },
+    {
+      "situation": "killsPlayer",
+      "tone": "cold",
+      "fr": "Voilà. C'était inévitable.",
+      "en": "There. It was always going to end this way."
+    },
+    {
+      "situation": "killsPlayer",
+      "tone": "grudging",
+      "fr": "Ça, c'était pour {rue}.",
+      "en": "That was for {street}."
+    },
+    {
+      "situation": "killsPlayer",
+      "tone": "neutral",
+      "fr": "Fallait pas me chercher.",
+      "en": "Shouldn't have messed with me."
+    },
+    {
+      "situation": "dies",
+      "tone": "boastful",
+      "fr": "Tout le monde… se souviendra de moi…",
+      "en": "Everyone… will remember me…"
+    },
+    {
+      "situation": "dies",
+      "tone": "brutal",
+      "fr": "Va te faire…",
+      "en": "Go fuck…"
+    },
+    {
+      "situation": "dies",
+      "tone": "cold",
+      "fr": "Bien joué… cette fois.",
+      "en": "Well played… this time."
+    },
+    {
+      "situation": "dies",
+      "tone": "grudging",
+      "fr": "Mes frères… te retrouveront.",
+      "en": "My brothers… will find you."
+    },
+    {
+      "situation": "dies",
+      "tone": "neutral",
+      "fr": "Pas comme ça…",
+      "en": "Not like this…"
+    }
+  ]
+}

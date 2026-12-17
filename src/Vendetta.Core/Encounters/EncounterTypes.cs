@@ -109,6 +109,12 @@ public sealed class ActiveEncounter
 
     public bool IntroShown { get; set; }
 
+    /// <summary>The "badly hurt" line was said (once per encounter).</summary>
+    public bool HurtSaid { get; set; }
+
+    /// <summary>A copy of the rival's heaviest memory of the player when he came back: what his taunts speak of.</summary>
+    public MemoryEntry? Grievance { get; set; }
+
     public int PedCount => 1 + Escort.Count;
 
     public bool Contains(PedHandle ped) => !ped.IsNone && (ped.Equals(RivalPed) || Escort.Contains(ped));

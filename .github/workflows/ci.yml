@@ -36,3 +36,51 @@ jobs:
           name: sim-report
           path: sim-out
           if-no-files-found: ignore
+
+  gta6-linux:
+    # GTA 6 adapter on Linux: core compiled to native code (NativeAOT), plugin run in the ScriptHook VI
+    # simulator, then a whole playthrough (fight, rival, return, death, save, load) in the native core
+    # (vendetta_selftest).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: NativeAOT tools
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Native core
+        run: dotnet publish src/Vendetta.Native -c Release -r linux-x64 -o build/native
+      - name: Configure
+        run: cmake -S adapters/gta6 -B build/gta6 -DCMAKE_BUILD_TYPE=Release -DVENDETTA_NATIVE_DIR="$PWD/build/native"
+      - name: Build
+        run: cmake --build build/gta6 --parallel
+      - name: Test (simulator and native self-test)
+        run: ctest --test-dir build/gta6 --output-on-failure
+
+  gta6-windows:
+    # The mod to install: vendetta.asi (ScriptHook VI plugin) and the vendetta\ folder (native core and data).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Native core
+        run: dotnet publish src/Vendetta.Native -c Release -r win-x64 -o build/native
+      - name: Configure
+        run: cmake -S adapters/gta6 -B build/gta6 -A x64 -DVENDETTA_NATIVE_DIR="${{ github.workspace }}/build/native"
+      - name: Build
+        run: cmake --build build/gta6 --config Release --parallel
+      - name: Test (simulator and native self-test)
+        run: ctest --test-dir build/gta6 -C Release --output-on-failure
+      - name: Vendetta mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendetta-gta6
+          path: |
+            build/gta6/shvi/plugins/vendetta.asi
+            build/gta6/shvi/plugins/vendetta.pdb
+            build/gta6/shvi/plugins/vendetta/Vendetta.Native.dll
+            build/gta6/shvi/plugins/vendetta/data/*.json
+          if-no-files-found: error

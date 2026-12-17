@@ -13,6 +13,9 @@ public sealed class MemoryEntry
     /// <summary>Zone identifier from factions.json, if known.</summary>
     public string? Zone { get; set; }
 
+    /// <summary>Street name where it happened, if the adapter can read it (fills {rue} in taunts).</summary>
+    public string? Street { get; set; }
+
     /// <summary>Free detail for taunts: weapon category, vehicle category, rival id...</summary>
     public string? Detail { get; set; }
 

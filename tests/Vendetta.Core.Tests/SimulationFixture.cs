@@ -1,5 +1,6 @@
 using System;
 using Vendetta.Core.Data;
+using Vendetta.Core.Dialogue;
 using Vendetta.Core.Encounters;
 using Vendetta.Core.Genesis;
 using Vendetta.Core.Model;
@@ -28,8 +29,11 @@ internal sealed class SimulationFixture
         Desire = new RevengeDesire(Data, Balance);
         Resolver = new EncounterResolver(Data, Balance, Registry, Genesis, Rng);
         Cards = new RivalCardBuilder(Data);
-        Director = new EncounterDirector(Data, Balance, Registry, Desire, Resolver, Cards, Rng);
+        Taunts = new TauntDirector(Data.Taunts, Rng);
+        Director = new EncounterDirector(Data, Balance, Registry, Desire, Resolver, Cards, Rng) { Taunts = Taunts };
     }
+
+    public TauntDirector Taunts { get; }
 
     public GameData Data { get; }
 
