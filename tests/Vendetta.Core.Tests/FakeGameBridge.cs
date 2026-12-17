@@ -66,6 +66,8 @@ internal sealed class FakeGameBridge : IGameBridge
 
     public List<string> Notifications { get; } = new List<string>();
 
+    public List<string> Subtitles { get; } = new List<string>();
+
     public List<string> Logs { get; } = new List<string>();
 
     /// <summary>Spawns, intro cards or notifications made while story content was active (INV-07).</summary>
@@ -160,6 +162,8 @@ internal sealed class FakeGameBridge : IGameBridge
         {
             CallsDuringStory++;
         }
+
+        Subtitles.Add(text);
     }
 
     public void ShowIntroCard(RivalCard card)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Vendetta.Core.Bridge;
 using Vendetta.Core.Data;
+using Vendetta.Core.Dialogue;
 using Vendetta.Core.Model;
 using Vendetta.Core.Randomness;
 using Vendetta.Core.Simulation;
@@ -57,6 +58,9 @@ public sealed class EncounterDirector
 
     /// <summary>The "police rival" subsystem of vendetta.ini.</summary>
     public bool PoliceRivalEnabled { get; set; } = true;
+
+    /// <summary>What rivals say (taunts.json), or null: they say nothing.</summary>
+    public TauntDirector? Taunts { get; set; }
 
     public ActiveEncounter? Current { get; private set; }
 
@@ -153,6 +157,7 @@ public sealed class EncounterDirector
             Escort = squad.Escort.Where(p => !p.IsNone).Take(Math.Max(0, _balance.MaxModPeds - 1)).ToList(),
             StartedMilliseconds = ms,
             LastContactMilliseconds = ms,
+            Grievance = TauntDirector.Grievance(rival)?.Clone(),
         };
 
         // An adapter that spawned more than asked: the extra peds go back at once.
@@ -227,9 +232,24 @@ public sealed class EncounterDirector
             if (rival != null)
             {
                 bridge.ShowIntroCard(_cards.Build(rival, now.Day));
+                TauntSituation? back = TauntDirector.ReturnSituation(encounter.Grievance);
+                if (back.HasValue)
+                {
+                    Say(bridge, encounter, rival, back.Value, now.Day);
+                }
             }
 
             encounter.IntroShown = true;
+        }
+
+        if (!encounter.HurtSaid && Taunts != null && info.HealthRatio < Taunts.HurtHealth)
+        {
+            encounter.HurtSaid = true;
+            Rival? hurt = _registry.Find(encounter.RivalId);
+            if (hurt != null)
+            {
+                Say(bridge, encounter, hurt, TauntSituation.BadlyHurt, now.Day);
+            }
         }
 
         if (encounter.Kind == ReturnKind.Pursuit && bridge.WantedLevel == 0)
@@ -290,15 +310,15 @@ public sealed class EncounterDirector
         EncounterOutcome outcome;
         if (participant != null && participant.Outcome == CombatOutcome.Dead)
         {
-            outcome = _resolver.RivalDied(rival, day, target, participant.WorstDamage, fight.Zone, fight.WeaponCategory);
+            outcome = _resolver.RivalDied(rival, day, target, participant.WorstDamage, fight.Zone, fight.WeaponCategory, fight.Street);
         }
         else if (squadKilledPlayer)
         {
-            outcome = _resolver.RivalKilledPlayer(rival, day, target, fight.Zone, fight.WeaponCategory);
+            outcome = _resolver.RivalKilledPlayer(rival, day, target, fight.Zone, fight.WeaponCategory, fight.Street);
         }
         else
         {
-            outcome = _resolver.RivalSurvived(rival, day, target, participant!, fight.Zone, fight.WeaponCategory);
+            outcome = _resolver.RivalSurvived(rival, day, target, participant!, fight.Zone, fight.WeaponCategory, fight.Street);
         }
 
         return End(bridge, outcome, AbandonReason.None, fight.At);
@@ -399,6 +419,12 @@ public sealed class EncounterDirector
         Current = null;
 
         Rival? rival = _registry.Find(encounter.RivalId);
+        TauntSituation? last = LastWords(outcome);
+        if (rival != null && last.HasValue)
+        {
+            Say(bridge, encounter, rival, last.Value, now.Day);
+        }
+
         if (rival != null && rival.IsAlive && encounter.ContactMade && outcome != EncounterOutcome.Abandoned)
         {
             _resolver.RevealTrait(rival);
@@ -439,6 +465,21 @@ public sealed class EncounterDirector
         bridge.Log(LogLevel.Info, "Encounter ended: rival " + report.RivalId + ", " + outcome
             + (reason == AbandonReason.None ? string.Empty : " (" + reason + ")") + ", orphans " + report.Orphans + ".");
         return report;
+    }
+
+    private static TauntSituation? LastWords(EncounterOutcome outcome) => outcome switch
+    {
+        EncounterOutcome.RivalFled => TauntSituation.Flees,
+        EncounterOutcome.RivalKilledPlayer => TauntSituation.KillsPlayer,
+        EncounterOutcome.RivalKilled => TauntSituation.Dies,
+        EncounterOutcome.RivalCheatedDeath => TauntSituation.Dies,
+        _ => null,
+    };
+
+    /// <summary>The rival says his line for the moment; it speaks of what the player did to him before this encounter.</summary>
+    private void Say(IGameBridge bridge, ActiveEncounter encounter, Rival rival, TauntSituation situation, int day)
+    {
+        Taunts?.Say(bridge, rival, situation, encounter.Grievance, day, State.Director);
     }
 
     /// <summary>

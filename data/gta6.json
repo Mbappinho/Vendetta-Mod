@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "preset": "normal",
+  "savesFolder": "",
+  "characters": {
+    "P1": [],
+    "P2": []
+  },
+  "maskKits": ["CB02BF1C"],
+  "storyScripts": ["EF4199F8"],
+  "policeGroups": [],
+  "unknownEnemyFaction": "saltwater_kings",
+  "tunePeds": false,
+  "despawnDistance": 80,
+  "keepRivalPeds": true,
+  "maxKeptPeds": 5,
+  "fleeDistance": 60,
+  "fightEndSeconds": 10,
+  "downHealth": 0.2,
+  "downSeconds": 8,
+  "language": "fr",
+  "taunts": true,
+  "statusKey": "F7",
+  "recordTrace": false
+}

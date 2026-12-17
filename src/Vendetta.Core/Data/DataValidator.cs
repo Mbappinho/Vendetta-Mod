@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Vendetta.Core.Dialogue;
 using Vendetta.Core.Model;
 
 namespace Vendetta.Core.Data;
@@ -20,7 +21,57 @@ public static class DataValidator
         ValidateFactions(data.Factions, balance, errors);
         ValidateTraits(data.Traits, balance, errors);
         ValidateNames(data.Names, data.Factions, errors);
+        ValidateTaunts(data.Taunts, data.Traits, errors);
         return errors;
+    }
+
+    private static readonly Regex TauntPlaceholder = new Regex(@"\{([^}]*)\}", RegexOptions.CultureInvariant);
+
+    private static void ValidateTaunts(TauntFile file, TraitFile traits, List<string> errors)
+    {
+        const string name = DataLoader.TauntsFile;
+        CheckSchema(name, file.SchemaVersion, errors);
+        if (file.RepeatGap < 0 || file.RepeatGap > 100)
+        {
+            errors.Add(name + ": repeatGap must be between 0 and 100.");
+        }
+
+        if (file.HurtHealth <= 0 || file.HurtHealth >= 1)
+        {
+            errors.Add(name + ": hurtHealth must be between 0 and 1 (excluded).");
+        }
+
+        foreach (string trait in file.TraitTones.Keys)
+        {
+            if (!traits.Traits.Any(t => string.Equals(t.Id, trait, StringComparison.Ordinal)))
+            {
+                errors.Add(name + ": traitTones names an unknown trait \"" + trait + "\".");
+            }
+        }
+
+        for (int i = 0; i < file.Lines.Count; i++)
+        {
+            TauntLine line = file.Lines[i];
+            string where = name + ": line " + (i + 1) + " (" + line.Situation + ", " + line.Tone + ")";
+            if (string.IsNullOrWhiteSpace(line.Fr) || string.IsNullOrWhiteSpace(line.En))
+            {
+                errors.Add(where + ": needs both fr and en.");
+            }
+
+            CheckPlaceholders(where + " fr", line.Fr, new[] { "jours", "rue" }, errors);
+            CheckPlaceholders(where + " en", line.En, new[] { "days", "street" }, errors);
+        }
+    }
+
+    private static void CheckPlaceholders(string where, string? text, string[] allowed, List<string> errors)
+    {
+        foreach (Match m in TauntPlaceholder.Matches(text ?? string.Empty))
+        {
+            if (Array.IndexOf(allowed, m.Groups[1].Value) < 0)
+            {
+                errors.Add(where + ": unknown placeholder {" + m.Groups[1].Value + "} (allowed: {" + string.Join("}, {", allowed) + "}).");
+            }
+        }
     }
 
     private static void CheckSchema(string file, int version, List<string> errors)

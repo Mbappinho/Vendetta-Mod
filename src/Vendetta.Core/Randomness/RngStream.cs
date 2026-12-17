@@ -11,5 +11,6 @@ public enum RngStream : ulong
     DailyTick = 3,
     Director = 4,
     Resolution = 5,
+    Dialogue = 6,
     Simulation = 100,
 }

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Vendetta.Adapter.Gta6</RootNamespace>
+    <AssemblyName>Vendetta.Adapter.Gta6</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Vendetta.Core\Vendetta.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Model names known by ScriptHook VI for GTA 6 build 1794606036 (see GameModels). -->
+    <EmbeddedResource Include="..\..\third_party\scripthook-vi\src\script\model_names.inc" LogicalName="Vendetta.Adapter.Gta6.model_names.inc" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vendetta.Adapter.Gta6.Tests" />
+  </ItemGroup>
+
+</Project>

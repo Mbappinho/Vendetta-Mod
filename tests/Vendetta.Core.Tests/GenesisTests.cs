@@ -114,6 +114,7 @@ public class GenesisTests
         GenesisResult result = Assert.Single(f.Fight(fight));
 
         Assert.Equal(GenesisPath.PlayerKiller, result.Path);
+        Assert.Equal(killer, result.SourcePed);
         Rival rival = result.Rival;
         Assert.Equal(Kings, rival.FactionId);
         Assert.Equal(2, rival.Rank);

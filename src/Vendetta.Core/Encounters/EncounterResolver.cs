@@ -45,7 +45,7 @@ public sealed class EncounterResolver
     /// The player killed the rival. Any rival may turn up again once (not after fire or an explosion);
     /// an unkillable rival uses his trait's chance, whatever the cause.
     /// </summary>
-    public EncounterOutcome RivalDied(Rival rival, int day, ProtagonistSlot target, DamageCause cause, string? zone, string? weapon)
+    public EncounterOutcome RivalDied(Rival rival, int day, ProtagonistSlot target, DamageCause cause, string? zone, string? weapon, string? street = null)
     {
         Touch(rival, day);
         CountDefeat(rival);
@@ -61,7 +61,7 @@ public sealed class EncounterResolver
             rival.CheatDeathUses++;
             rival.AddRenown(_balance.RenownWhenRivalSurvives);
             AddHate(rival, target, _balance.HateWhenRivalSurvives);
-            rival.AddMemory(Memory(day, MemoryKind.SurvivedDeath, target, zone, weapon, SurvivedDeathWeight), _balance.MaxMemoryEntries);
+            rival.AddMemory(Memory(day, MemoryKind.SurvivedDeath, target, zone, weapon, SurvivedDeathWeight, street), _balance.MaxMemoryEntries);
             _genesis.AddScar(rival, cause == DamageCause.Unknown ? DamageCause.Bullet : cause, day, target, Rng);
             Convalesce(rival, day);
             return EncounterOutcome.RivalCheatedDeath;
@@ -72,7 +72,7 @@ public sealed class EncounterResolver
     }
 
     /// <summary>The rival left the fight alive, on his own feet (fled) or still standing (survived).</summary>
-    public EncounterOutcome RivalSurvived(Rival rival, int day, ProtagonistSlot target, CombatParticipant participant, string? zone, string? weapon)
+    public EncounterOutcome RivalSurvived(Rival rival, int day, ProtagonistSlot target, CombatParticipant participant, string? zone, string? weapon, string? street = null)
     {
         Touch(rival, day);
         bool fled = participant.Outcome == CombatOutcome.Fled;
@@ -87,7 +87,7 @@ public sealed class EncounterResolver
 
         rival.AddRenown(_balance.RenownWhenRivalSurvives);
         AddHate(rival, target, _balance.HateWhenRivalSurvives);
-        rival.AddMemory(Memory(day, kind, target, zone, weapon, weight), _balance.MaxMemoryEntries);
+        rival.AddMemory(Memory(day, kind, target, zone, weapon, weight, street), _balance.MaxMemoryEntries);
         if (seriouslyWounded)
         {
             _genesis.AddScar(rival, participant.WorstDamage, day, target, Rng);
@@ -97,12 +97,12 @@ public sealed class EncounterResolver
         return fled ? EncounterOutcome.RivalFled : EncounterOutcome.RivalSurvived;
     }
 
-    public EncounterOutcome RivalKilledPlayer(Rival rival, int day, ProtagonistSlot target, string? zone, string? weapon)
+    public EncounterOutcome RivalKilledPlayer(Rival rival, int day, ProtagonistSlot target, string? zone, string? weapon, string? street = null)
     {
         Touch(rival, day);
         rival.AddRenown(_balance.RenownWhenRivalKillsPlayer);
         AddHate(rival, target, _balance.HateWhenRivalKillsPlayer);
-        rival.AddMemory(Memory(day, MemoryKind.KilledPlayer, target, zone, weapon, KilledPlayerWeight), _balance.MaxMemoryEntries);
+        rival.AddMemory(Memory(day, MemoryKind.KilledPlayer, target, zone, weapon, KilledPlayerWeight, street), _balance.MaxMemoryEntries);
         return EncounterOutcome.RivalKilledPlayer;
     }
 
@@ -205,6 +205,6 @@ public sealed class EncounterResolver
         rival.Hate.Add(target, amount * multiplier);
     }
 
-    private static MemoryEntry Memory(int day, MemoryKind kind, ProtagonistSlot target, string? zone, string? detail, int weight) =>
-        new MemoryEntry { Day = day, Kind = kind, Protagonist = target, Zone = zone, Detail = detail, Weight = weight };
+    private static MemoryEntry Memory(int day, MemoryKind kind, ProtagonistSlot target, string? zone, string? detail, int weight, string? street = null) =>
+        new MemoryEntry { Day = day, Kind = kind, Protagonist = target, Zone = zone, Street = street, Detail = detail, Weight = weight };
 }

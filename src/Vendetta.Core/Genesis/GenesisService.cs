@@ -142,7 +142,7 @@ public sealed class GenesisService
             AddScar(rival, candidate.Participant.WorstDamage, day, target, _rng[RngStream.Genesis]);
             _registry.Add(rival);
             CountGenesis(day);
-            created.Add(new GenesisResult(rival, candidate.Path));
+            created.Add(new GenesisResult(rival, candidate.Path, candidate.Participant.Ped));
         }
 
         return created;
@@ -360,6 +360,7 @@ public sealed class GenesisService
         Kind = kind,
         Protagonist = target,
         Zone = fight.Zone,
+        Street = fight.Street,
         Detail = fight.WeaponCategory,
         Weight = weight,
     };

@@ -14,7 +14,8 @@ Thanks for your interest. The project is young: feedback matters as much as code
 - **Tests.** Every behaviour change comes with its tests. `dotnet test Vendetta.sln` must pass with no warnings (they are treated as errors).
 - **Pacing.** A change to `data/balance.json` or to the director must keep the 16 invariants green in the simulator (`dotnet run --project src/Vendetta.Sim -c Release -- --seeds 50 --days 200`).
 - **Docs up to date.** Every pull request that changes behaviour updates `docs/ARCHITECTURE.md` and `CHANGELOG.md`.
-- **Nothing from the game.** No files, decompiled code, text, images or sounds from a game, and no code from another mod. Only code written for Vendetta.
+- **Nothing from the game.** No files, decompiled code, text, images or sounds from a game. Code or findings from another mod only under a GPL-3.0-compatible license, credited in the README.
+- **Natives in the plugin only.** Game natives are called from the plugin's fibers (`adapters/gta6`), never from the core's thread. GTA 6's angle natives work in radians; the ABI works in degrees.
 - **Rockstar's rules.** Single-player only, no official characters, no changes to the story, nothing paid.
 
 ## Language

@@ -27,6 +27,19 @@ public sealed class DirectorMemory
 
     public int EncountersStarted { get; set; }
 
+    /// <summary>Ids of the latest taunts said, oldest first: a line does not come back while it is here.</summary>
+    public List<string> RecentTauntIds { get; set; } = new List<string>();
+
+    /// <summary>Adds a taunt said and keeps the <paramref name="gap"/> latest.</summary>
+    public void RememberTaunt(string id, int gap)
+    {
+        RecentTauntIds.Add(id);
+        while (RecentTauntIds.Count > gap)
+        {
+            RecentTauntIds.RemoveAt(0);
+        }
+    }
+
     public void Remember(int rivalId)
     {
         LastRivalId = rivalId;
