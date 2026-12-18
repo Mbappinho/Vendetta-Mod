@@ -1,16 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using Newtonsoft.Json.Linq;
 using Vendetta.Core.Bridge;
 using Vendetta.Core.Data;
 using Vendetta.Core.Model;
 
-namespace Vendetta.Adapter;
+namespace Vendetta.Adapter.Vise;
 
 internal sealed unsafe class ViseGameBridge : IGameBridge
 {
+    private const long FightSilenceMilliseconds = 4000;
+    private const long FightAllDoneMilliseconds = 2000;
+    private const long ScanIntervalMilliseconds = 250;
+    private const int MaxSpawnEscorts = 7;
+
     private readonly ViseNative _api;
     private readonly GameData _data;
     private readonly string _defaultModelKey;
@@ -20,9 +27,13 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private readonly float* _outZ;
     private readonly ulong* _outNormal;
     private readonly ulong* _guidBuf;
+    private readonly ulong* _nearbyBuf;
     private readonly Dictionary<long, PedRecord> _records = new Dictionary<long, PedRecord>();
     private readonly List<GameEvent> _events = new List<GameEvent>();
     private readonly Stopwatch _mono = Stopwatch.StartNew();
+    private readonly Dictionary<ulong, string> _modelFactions = new Dictionary<ulong, string>();
+    private readonly Dictionary<string, List<string>> _factionSpawnModels = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+    private readonly Dictionary<string, RivalKind> _factionKinds = new Dictionary<string, RivalKind>(StringComparer.Ordinal);
 
     private readonly ulong _hCreatePed;
     private readonly ulong _hClosestPed;
@@ -47,6 +58,9 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private readonly ulong _hPlayerId;
     private readonly ulong _hClockHours;
     private readonly ulong _hClockMinutes;
+    private readonly ulong _hClockYear;
+    private readonly ulong _hClockMonth;
+    private readonly ulong _hClockDay;
     private readonly ulong _hGroundZ;
     private readonly ulong _hIsPedInAnyVehicle;
     private readonly ulong _hSetCombatAttributes;
@@ -57,16 +71,21 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private readonly ulong _hGiveWeaponCollection;
     private readonly ulong _hTaskCombatPed;
     private readonly ulong _hGetPedMaxHealth;
-    private readonly ulong _hModelValid;
     private readonly ulong _hModelLoaded;
     private readonly ulong _hRequestModel;
     private readonly ulong _hReleaseModel;
+    private readonly ulong _hNearbyPeds;
+    private readonly ulong _hIsPedInCombat;
+    private readonly ulong _hIsPedFleeing;
+    private readonly ulong _hIsPedDeadOrDying;
+    private readonly ulong _hDamagedByEntity;
+    private readonly ulong _hOnScreen;
+    private readonly ulong _hShowHint;
 
     private long _nextPlaceholder = -1;
-    private long _nextSquad = 0;
-    private long _nextRecordId = 0;
+    private long _nextSquad;
+    private long _nextRecordId;
     private double _playedSeconds;
-    private long _frame;
     private double _spawnCounter;
     private bool _playerValid;
     private bool _playerAlive;
@@ -79,6 +98,16 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private PlayerTravelMode _travel = PlayerTravelMode.OnFoot;
     private int _clockHours;
     private int _clockMinutes;
+    private int _clockYear;
+    private int _clockMonth;
+    private int _clockDay;
+    private int _gameMinutesPerSimDay = 480;
+    private int _lastMinuteOfDay = -1;
+    private long _sessionMinutes;
+    private bool _hasGameDate;
+    private long _dateMinutes;
+    private float _lastPlayerHealthRatio = 1f;
+    private bool _playerDamagedThisTick;
     private bool _loggedMissingPlayer;
     private bool _loggedPlayerReady;
     private bool _gameplayActive;
@@ -87,6 +116,18 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private double _safeSeconds;
     private bool _controlSeen;
     private bool _loggedAwaitingControl;
+    private long _nextAmbientId = 1_000_000;
+    private long _scanSerial;
+    private long _lastScanMs = -1;
+    private readonly Dictionary<long, AmbientPed> _ambientById = new Dictionary<long, AmbientPed>();
+    private readonly Dictionary<HandleKey, long> _ambientByHandle = new Dictionary<HandleKey, long>();
+    private readonly List<HandleKey> _nearbyHandles = new List<HandleKey>();
+    private readonly Dictionary<long, FighterState> _fighters = new Dictionary<long, FighterState>();
+    private bool _inFight;
+    private long _fightStartMs;
+    private long _fightLastActiveMs;
+    private bool _combatPlayerDied;
+    private static readonly DateTime ClockEpoch = new DateTime(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public bool IsGameplayActive => _gameplayActive;
 
@@ -110,57 +151,107 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         _outZ = (float*)NativeMemory.AlignedAlloc(16, 16);
         _outNormal = (ulong*)NativeMemory.AlignedAlloc(16, 16);
         _guidBuf = (ulong*)NativeMemory.AlignedAlloc(16, 16);
+        _nearbyBuf = (ulong*)NativeMemory.AlignedAlloc(16, 32);
+        new Span<byte>(_nearbyBuf, 32).Clear();
 
-        _hCreatePed = _api.Resolve("VISE::_CREATE_PED", 0);
-        _hClosestPed = _api.Resolve("PED::GET_CLOSEST_PED", 0x58807E9B3CC54789UL);
-        _hEntityModel = _api.Resolve("ENTITY::GET_ENTITY_MODEL", 0x6DEF2C9A2589560CUL);
-        _hEntityCoords = _api.Resolve("ENTITY::GET_ENTITY_COORDS", 0x6C660BB25792A0F9UL);
-        _hEntityHealth = _api.Resolve("ENTITY::GET_ENTITY_HEALTH", 0x158C3F087DC97878UL);
-        _hEntityDead = _api.Resolve("ENTITY::IS_ENTITY_DEAD", 0x18AFB44582A4E077UL);
-        _hEntityExists = _api.Resolve("ENTITY::DOES_ENTITY_EXIST", 0xD1F0E9882BD42914UL);
-        _hSetMissionEntity = _api.Resolve("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", 0xF7D1A79123E63D77UL);
-        _hSetVisible = _api.Resolve("ENTITY::SET_ENTITY_VISIBLE", 0x37B27ED0E86B4B03UL);
-        _hSetAlpha = _api.Resolve("ENTITY::SET_ENTITY_ALPHA", 0xE2618458F20896D4UL);
-        _hPlaceOnGround = _api.Resolve("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY", 0x6188D2D66A786EC4UL);
-        _hPlayerPlaying = _api.Resolve("PLAYER::IS_PLAYER_PLAYING", 0x93551A734004CA67UL);
-        _hScreenFadedIn = _api.Resolve("CAM::IS_SCREEN_FADED_IN", 0x0430B50DC8065BD9UL);
-        _hCinematicCam = _api.Resolve("CAM::IS_CINEMATIC_CAM_RENDERING", 0xCE552407408387F8UL);
-        _hInterpToScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS", 0x82BEAB87BC5462A5UL);
-        _hInterpFromScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS", 0x138F8EF9DAEDBE35UL);
-        _hControlPressed = _api.Resolve("PAD::IS_CONTROL_PRESSED", 0x6A8DA5B50C5DE432UL);
-        _hDeletePed = _api.Resolve("PED::DELETE_PED", 0x066C9A3A33F10EBFUL);
-        _hGetWanted = _api.Resolve("PLAYER::GET_PLAYER_WANTED_LEVEL", 0xF6740262543ACD06UL);
-        _hPlayerPed = _api.Resolve("PLAYER::GET_PLAYER_PED", 0x2DFE46C8D8A0DAA1UL);
-        _hPlayerId = _api.Resolve("PLAYER::PLAYER_PED_ID", 0x6471F11FF69D8A77UL);
-        _hClockHours = _api.Resolve("CLOCK::GET_CLOCK_HOURS", 0x3D4E6E6637D30DF7UL);
-        _hClockMinutes = _api.Resolve("CLOCK::GET_CLOCK_MINUTES", 0x47DC2440B1E9DDCEUL);
-        _hGroundZ = _api.Resolve("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", 0x9CE61954D5D63565UL);
-        _hIsPedInAnyVehicle = _api.Resolve("PED::IS_PED_IN_ANY_VEHICLE", 0xE2DA35F466854298UL);
-        _hSetCombatAttributes = _api.Resolve("PED::SET_PED_COMBAT_ATTRIBUTES", 0xF86A1FE660886B8CUL);
-        _hSetPedAccuracy = _api.Resolve("PED::SET_PED_ACCURACY", 0xE2B62149851047A3UL);
-        _hSetPedMaxHealth = _api.Resolve("PED::SET_PED_MAX_HEALTH", 0xB0CBE62C0A09C873UL);
-        _hSetPedConfigFlag = _api.Resolve("PED::SET_PED_CONFIG_FLAG", 0x40BE3B9CE6EC01B3UL);
-        _hSetBlockingEvents = _api.Resolve("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", 0x9268240B607556B2UL);
-        _hGiveWeaponCollection = _api.Resolve("WEAPON::_GIVE_WEAPON_COLLECTION_TO_PED", 0x338DA2FB7665FB50UL);
-        _hTaskCombatPed = _api.Resolve("TASK::TASK_COMBAT_PED", 0xF8453B7B0E991B7BUL);
-        _hGetPedMaxHealth = _api.Resolve("PED::GET_PED_MAX_HEALTH", 0x17CDB10CB8FF5BE9UL);
-        _hModelValid = _api.Resolve("STREAMING::IS_MODEL_VALID", 0xF848F103C6D37271UL);
-        _hModelLoaded = _api.Resolve("STREAMING::HAS_MODEL_LOADED", 0x622A2E49ED7C4747UL);
-        _hRequestModel = _api.Resolve("STREAMING::REQUEST_MODEL", 0x9DB903CF05D701C5UL);
-        _hReleaseModel = _api.Resolve("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", 0xD742B065B5269106UL);
+        LoadFactionTables();
+
+        // Native tables are resolved by name through the host. A name the host does not know stays 0 and
+        // the feature using it is skipped rather than calling a guessed hash from another game build.
+        _hCreatePed = _api.Resolve("VISE::_CREATE_PED");
+        _hClosestPed = _api.Resolve("PED::GET_CLOSEST_PED");
+        _hEntityModel = _api.Resolve("ENTITY::GET_ENTITY_MODEL");
+        _hEntityCoords = _api.Resolve("ENTITY::GET_ENTITY_COORDS");
+        _hEntityHealth = _api.Resolve("ENTITY::GET_ENTITY_HEALTH");
+        _hEntityDead = _api.Resolve("ENTITY::IS_ENTITY_DEAD");
+        _hEntityExists = _api.Resolve("ENTITY::DOES_ENTITY_EXIST");
+        _hSetMissionEntity = _api.Resolve("ENTITY::SET_ENTITY_AS_MISSION_ENTITY");
+        _hSetVisible = _api.Resolve("ENTITY::SET_ENTITY_VISIBLE");
+        _hSetAlpha = _api.Resolve("ENTITY::SET_ENTITY_ALPHA");
+        _hPlaceOnGround = _api.Resolve("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY");
+        _hPlayerPlaying = _api.Resolve("PLAYER::IS_PLAYER_PLAYING");
+        _hScreenFadedIn = _api.Resolve("CAM::IS_SCREEN_FADED_IN");
+        _hCinematicCam = _api.Resolve("CAM::IS_CINEMATIC_CAM_RENDERING");
+        _hInterpToScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS");
+        _hInterpFromScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS");
+        _hControlPressed = _api.Resolve("PAD::IS_CONTROL_PRESSED");
+        _hDeletePed = _api.Resolve("PED::DELETE_PED");
+        _hGetWanted = _api.Resolve("PLAYER::GET_PLAYER_WANTED_LEVEL");
+        _hPlayerPed = _api.Resolve("PLAYER::GET_PLAYER_PED");
+        _hPlayerId = _api.Resolve("PLAYER::PLAYER_PED_ID");
+        _hClockHours = _api.Resolve("CLOCK::GET_CLOCK_HOURS");
+        _hClockMinutes = _api.Resolve("CLOCK::GET_CLOCK_MINUTES");
+        _hClockYear = _api.Resolve("CLOCK::GET_CLOCK_YEAR");
+        _hClockMonth = _api.Resolve("CLOCK::GET_CLOCK_MONTH");
+        _hClockDay = _api.Resolve("CLOCK::GET_CLOCK_DAY_OF_MONTH");
+        _hGroundZ = _api.Resolve("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD");
+        _hIsPedInAnyVehicle = _api.Resolve("PED::IS_PED_IN_ANY_VEHICLE");
+        _hSetCombatAttributes = _api.Resolve("PED::SET_PED_COMBAT_ATTRIBUTES");
+        _hSetPedAccuracy = _api.Resolve("PED::SET_PED_ACCURACY");
+        _hSetPedMaxHealth = _api.Resolve("PED::SET_PED_MAX_HEALTH");
+        _hSetPedConfigFlag = _api.Resolve("PED::SET_PED_CONFIG_FLAG");
+        _hSetBlockingEvents = _api.Resolve("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS");
+        _hGiveWeaponCollection = _api.Resolve("WEAPON::_GIVE_WEAPON_COLLECTION_TO_PED");
+        _hTaskCombatPed = _api.Resolve("TASK::TASK_COMBAT_PED");
+        _hGetPedMaxHealth = _api.Resolve("PED::GET_PED_MAX_HEALTH");
+        _hModelLoaded = _api.Resolve("STREAMING::HAS_MODEL_LOADED");
+        _hRequestModel = _api.Resolve("STREAMING::REQUEST_MODEL");
+        _hReleaseModel = _api.Resolve("STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED");
+        _hNearbyPeds = _api.Resolve("PED::GET_PED_NEARBY_PEDS");
+        _hIsPedInCombat = _api.Resolve("PED::IS_PED_IN_COMBAT");
+        _hIsPedFleeing = _api.Resolve("PED::IS_PED_FLEEING");
+        _hIsPedDeadOrDying = _api.Resolve("PED::IS_PED_DEAD_OR_DYING");
+        _hDamagedByEntity = _api.Resolve("ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY");
+        _hOnScreen = _api.Resolve("ENTITY::IS_ENTITY_ON_SCREEN");
+        _hShowHint = _api.Resolve("VISE::_SHOW_HINT");
 
         if (_hCreatePed == 0)
         {
-            Log(LogLevel.Error, "Vendetta: VISE::_CREATE_PED could not be resolved; spawning is disabled.");
+            Log(LogLevel.Error, "Vendetta: VISE::_CREATE_PED could not be resolved by name; spawning is disabled.");
         }
     }
 
-    public void SetClockDayLength(double realMinutesPerGameDay)
+    private void LoadFactionTables()
     {
-        _realMinutesPerGameDay = realMinutesPerGameDay > 0 ? realMinutesPerGameDay : 144.0;
+        foreach (FactionDefinition faction in _data.Factions.Factions)
+        {
+            _factionKinds[faction.Id] = faction.Kind;
+            var spawnModels = new List<string>();
+            if (faction.AdapterKeys.TryGetValue("gta6", out JToken? token) && token is JObject obj)
+            {
+                if (obj["models"] is JArray models)
+                {
+                    foreach (JToken entry in models)
+                    {
+                        string? name = entry?.ToString();
+                        if (!string.IsNullOrWhiteSpace(name))
+                        {
+                            _modelFactions[ModelHash64(name!)] = faction.Id;
+                        }
+                    }
+                }
+
+                if (obj["spawnModels"] is JArray spawns)
+                {
+                    foreach (JToken entry in spawns)
+                    {
+                        string? name = entry?.ToString();
+                        if (!string.IsNullOrWhiteSpace(name))
+                        {
+                            spawnModels.Add(name!);
+                        }
+                    }
+                }
+            }
+
+            _factionSpawnModels[faction.Id] = spawnModels;
+        }
     }
 
-    private double _realMinutesPerGameDay = 144.0;
+    public void SetClockDayLength(int gameMinutesPerSimDay)
+    {
+        _gameMinutesPerSimDay = gameMinutesPerSimDay > 0 ? gameMinutesPerSimDay : 480;
+    }
 
     // ---------------------------------------------------------------- state
 
@@ -168,15 +259,10 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     {
         get
         {
-            double msPerDay = _realMinutesPerGameDay * 60_000.0;
-            int day = 1 + (int)((_playedSeconds * 1000.0) / msPerDay);
-            int minute = (_clockHours * 60) + _clockMinutes;
-            if (minute < 0 || minute > 1439)
-            {
-                minute = 0;
-            }
-
-            return new GameClock(day, minute, (long)(_playedSeconds * 1000.0));
+            int minuteOfDay = Math.Max(0, Math.Min(1439, (_clockHours * 60) + _clockMinutes));
+            long minutes = _hasGameDate ? _dateMinutes + minuteOfDay : _sessionMinutes;
+            int day = (int)Math.Max(0, Math.Min(int.MaxValue, minutes / Math.Max(1, _gameMinutesPerSimDay)));
+            return new GameClock(day, minuteOfDay, (long)(_playedSeconds * 1000.0));
         }
     }
 
@@ -199,26 +285,37 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     public Vec3? FindSpawnPoint(Vec3 near, float minDistance, float maxDistance)
     {
         _spawnCounter += 1.0;
-        double angle = _spawnCounter * 2.399963229728653;
-        double fraction = (_spawnCounter * 0.6180339887498949) % 1.0;
+        return ComputeSpawnPoint(near, minDistance, maxDistance, _spawnCounter, GroundZ);
+    }
+
+    /// <summary>Golden-angle spawn point around <paramref name="near"/>, clamped to the ground probe.</summary>
+    internal static Vec3? ComputeSpawnPoint(Vec3 near, float minDistance, float maxDistance, double counter, Func<float, float, float, float>? groundProbe)
+    {
+        if (minDistance < 0f)
+        {
+            minDistance = 0f;
+        }
+
+        if (maxDistance < minDistance)
+        {
+            maxDistance = minDistance;
+        }
+
+        double angle = counter * 2.399963229728653;
+        double fraction = (counter * 0.6180339887498949) % 1.0;
         float radius = minDistance + ((maxDistance - minDistance) * (float)fraction);
         float x = near.X + ((float)Math.Cos(angle) * radius);
         float y = near.Y + ((float)Math.Sin(angle) * radius);
-        float z = GroundZ(x, y, near.Z);
+        float z = groundProbe != null ? groundProbe(x, y, near.Z) : near.Z;
         // On water the ground probe returns the seabed far below the player; keep
         // the spawn near the player's plane instead of underwater.
-        if (z < near.Z - 3f)
+        if (float.IsNaN(z) || float.IsInfinity(z) || z < near.Z - 3f)
         {
             z = near.Z;
         }
 
         var point = new Vec3(x, y, z);
-        if (!IsFinite(point))
-        {
-            return null;
-        }
-
-        return point;
+        return IsFinite(point) ? point : (Vec3?)null;
     }
 
     public bool IsSafeToSpawn(Vec3 position)
@@ -238,6 +335,20 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
     public PedInfo? Inspect(PedHandle ped)
     {
+        if (_ambientById.TryGetValue(ped.Value, out AmbientPed? ambient))
+        {
+            return new PedInfo
+            {
+                Handle = ped,
+                IsAlive = ambient.Alive,
+                IsStoryEntity = false,
+                FactionId = ambient.FactionId,
+                HealthRatio = ambient.Alive ? Math.Max(0f, Math.Min(1f, ambient.HealthRatio)) : 0f,
+                Position = ambient.Position,
+                ModelKey = ambient.ModelKey,
+            };
+        }
+
         if (_records.TryGetValue(ped.Value, out PedRecord? rec))
         {
             if (!rec.Resolved)
@@ -273,11 +384,6 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             }
 
             RefreshPed(rec, force: false);
-            if (!rec.Alive && rec.DespawnRequested)
-            {
-                return null;
-            }
-
             return new PedInfo
             {
                 Handle = ped,
@@ -297,30 +403,37 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
     public SpawnedSquad? SpawnSquad(SquadRequest request)
     {
+        if (request == null)
+        {
+            throw new ArgumentNullException(nameof(request));
+        }
+
         if (_hCreatePed == 0 || !_playerValid)
         {
             Log(LogLevel.Warning, "Vendetta: SpawnSquad refused (create=" + (_hCreatePed != 0) + ", player=" + _playerValid + ").");
             return null;
         }
 
-        string modelKey = ChooseModel(request);
-        ulong modelHash = modelKey == _defaultModelKey ? _defaultModelHash : ModelHash64(modelKey);
         int count = 1 + Math.Max(0, request.EscortCount);
-        count = Math.Max(1, Math.Min(count, 8));
+        count = Math.Max(1, Math.Min(count, MaxSpawnEscorts));
         float headingRad = request.Heading * (float)(Math.PI / 180.0);
         long nowMs = _mono.ElapsedMilliseconds;
+        int accuracy = ComputeAccuracy(request.Power, request.AccuracyBonus);
+        string rivalModel = ChooseModel(request, 0, null);
 
         var squad = new SpawnedSquad { Handle = new SquadHandle(++_nextSquad) };
         int accepted = 0;
         for (int i = 0; i < count; i++)
         {
+            string modelKey = i == 0 ? rivalModel : ChooseModel(request, i, rivalModel);
+            ulong modelHash = ModelHash64(modelKey);
             Vec3 pos = OffsetSpawn(request.Position, request.Heading, i);
             long placeholder = _nextPlaceholder--;
             var rec = new PedRecord
             {
                 Value = placeholder,
                 Id = ++_nextRecordId,
-                FactionId = request.FactionId,
+                FactionId = request.FactionId ?? string.Empty,
                 ModelKey = modelKey,
                 ModelHash = modelHash,
                 SpawnPos = pos,
@@ -330,8 +443,10 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 HealthRatio = 1f,
                 Resolved = false,
                 PendingUntilMs = nowMs + 15000,
-                RequestedAccuracy = (int)(40.0 + (Math.Max(0.0, request.AccuracyBonus) * 40.0)),
+                RequestedAccuracy = accuracy,
                 Power = request.Power,
+                IsPolice = _factionKinds.TryGetValue(request.FactionId ?? string.Empty, out RivalKind kind) && kind == RivalKind.Police,
+                WeaponCategories = request.WeaponCategories != null ? new List<string>(request.WeaponCategories) : new List<string>(),
             };
 
             // Asynchronous model request; PollSpawns waits for HAS_MODEL_LOADED
@@ -342,33 +457,35 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 Begin();
                 ArgU64(modelHash);
                 Invoke(_hRequestModel);
+                rec.ModelRequested = true;
             }
 
-            rec.ModelRequested = true;
             rec.ModelDeadlineMs = nowMs + 8000;
             rec.PendingUntilMs = nowMs + 25000;
             _records[placeholder] = rec;
             accepted++;
             Log(LogLevel.Info, string.Format(
+                CultureInfo.InvariantCulture,
                 "Vendetta: spawn queued {0} model={1} 0x{2:X16} pos=({3:F1},{4:F1},{5:F1}) role={6}",
                 placeholder, modelKey, modelHash, pos.X, pos.Y, pos.Z, i == 0 ? "rival" : "escort"));
 
             if (i == 0)
             {
-                if (accepted == 0)
-                {
-                    return null;
-                }
-
                 squad.Rival = new PedHandle(placeholder);
             }
-            else if (accepted > 0)
+            else
             {
                 squad.Escort.Add(new PedHandle(placeholder));
             }
         }
 
         return accepted > 0 ? squad : null;
+    }
+
+    internal static int ComputeAccuracy(int power, double accuracyBonus)
+    {
+        double value = 25.0 + (Math.Max(1, power) * 2.0) + (Math.Max(0.0, accuracyBonus) * 30.0);
+        return (int)Math.Round(Math.Max(10.0, Math.Min(90.0, value)));
     }
 
     public void AssignBehavior(PedHandle ped, BehaviorKind behavior, PedHandle target)
@@ -408,25 +525,70 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             rec.DespawnRequested = true;
             rec.Failed = true;
             ReleaseModel(rec);
+            RemoveFighter(rec.Value);
             return;
         }
 
-        DeleteResolved(rec, "despawn");
+        if (onlyWhenOffscreen && !rec.Deleted && rec.Alive && IsOnScreen(rec.HandleLo, rec.HandleHi))
+        {
+            rec.DespawnRequested = true;
+            rec.PendingOffscreenDespawn = true;
+            Log(LogLevel.Info, "Vendetta: despawn " + rec.Value + " deferred until the ped is offscreen or dead.");
+            return;
+        }
+
+        DeleteResolved(rec, onlyWhenOffscreen ? "despawn" : "despawn immediate");
     }
 
     public void Notify(string text)
     {
         Log(LogLevel.Info, "Vendetta: " + text);
+        if (!TryShowHint("Vendetta", text, 5f))
+        {
+            Log(LogLevel.Info, "Vendetta: hint unavailable; notification only logged.");
+        }
     }
 
     public void Subtitle(string text, int durationMilliseconds)
     {
-        Log(LogLevel.Info, "Vendetta [subtitle]: " + text);
+        float seconds = Math.Max(0.5f, durationMilliseconds / 1000f);
+        if (!TryShowHint(string.Empty, text, seconds))
+        {
+            Log(LogLevel.Info, "Vendetta [subtitle]: " + text);
+        }
     }
 
     public void ShowIntroCard(RivalCard card)
     {
-        Log(LogLevel.Info, "Vendetta: intro card " + card.Name + " - " + card.RankName + " (" + card.FactionName + ") " + card.Context);
+        string body = card.RankName + " - " + card.FactionName + (string.IsNullOrWhiteSpace(card.Context) ? string.Empty : ": " + card.Context);
+        if (!TryShowHint(card.Name, body, 8f))
+        {
+            Log(LogLevel.Info, "Vendetta: intro card " + card.Name + " - " + body);
+        }
+    }
+
+    private bool TryShowHint(string title, string body, float seconds)
+    {
+        if (_hShowHint == 0)
+        {
+            return false;
+        }
+
+        byte[] titleBytes = Encoding.UTF8.GetBytes((title ?? string.Empty) + "\0");
+        byte[] bodyBytes = Encoding.UTF8.GetBytes((body ?? string.Empty) + "\0");
+        fixed (byte* titlePtr = titleBytes)
+        fixed (byte* bodyPtr = bodyBytes)
+        {
+            Begin();
+            ArgPtr(titlePtr);
+            ArgPtr(bodyPtr);
+            ArgF32(seconds);
+            ArgI32(0);
+            ArgI32(0);
+            ArgI32(0);
+            ArgI32(0);
+            return Invoke(_hShowHint);
+        }
     }
 
     public void Log(LogLevel level, string message)
@@ -458,12 +620,12 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
     public void Poll(double dt)
     {
-        _frame++;
         if (dt < 0)
         {
             dt = 0;
         }
 
+        _playerDamagedThisTick = false;
         if (!UpdateGate(dt))
         {
             return;
@@ -476,10 +638,10 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         }
 
         UpdateClock();
-
         long nowMs = _mono.ElapsedMilliseconds;
         PollSpawns(nowMs);
         PollResolvedPeds(nowMs);
+        PollCombat(nowMs);
     }
 
     // Cheap, side-effect-free gate. No ped/world natives are called while this
@@ -555,6 +717,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             _gameplayActive = false;
             _playerValid = false;
             _playerAlive = false;
+            ClearFightState();
             return false;
         }
 
@@ -563,7 +726,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         {
             _lastGateReason = "safe";
             _loggedAwaitingControl = false;
-            Log(LogLevel.Info, "Vendetta: base gameplay state after " + _safeSeconds.ToString("F1") + "s (playing, faded in, cinematic=false, interpTo=" + interpTo + ", interpFrom=" + interpFrom + "); waiting for player control input.");
+            Log(LogLevel.Info, "Vendetta: base gameplay state after " + _safeSeconds.ToString("F1", CultureInfo.InvariantCulture) + "s (playing, faded in, cinematic=false, interpTo=" + interpTo + ", interpFrom=" + interpFrom + "); waiting for player control input.");
         }
 
         if (_safeSeconds < 1.0)
@@ -599,6 +762,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 _loggedAwaitingControl = true;
                 Log(LogLevel.Info, "Vendetta: waiting for player control input (no entity natives called).");
             }
+
             _gameplayActive = false;
             return false;
         }
@@ -721,11 +885,24 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             dead = (_ctx->Returns[0] & 0xFF) != 0;
         }
 
+        float ratio = maxHealth > 0 ? Math.Max(0f, Math.Min(1f, (float)health / maxHealth)) : (dead ? 0f : 1f);
+        if (!dead && ratio < _lastPlayerHealthRatio - 0.01f)
+        {
+            _playerDamagedThisTick = true;
+        }
+
+        _lastPlayerHealthRatio = ratio;
         _playerAlive = !dead;
         if (wasAlive && dead && hadPlayer && !_playerDeadReported)
         {
             _playerDeadReported = true;
             _events.Add(new PlayerDied { Responsible = PedHandle.None, At = Now });
+            if (_inFight)
+            {
+                _combatPlayerDied = true;
+                _fightLastActiveMs = _mono.ElapsedMilliseconds;
+            }
+
             Log(LogLevel.Info, "Vendetta: player died (health=" + health + "/" + maxHealth + ").");
         }
         else if (!dead && _playerDeadReported)
@@ -813,7 +990,74 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 _clockMinutes = (int)_ctx->Returns[0];
             }
         }
+
+        if (_hClockYear != 0)
+        {
+            Begin();
+            if (Invoke(_hClockYear))
+            {
+                _clockYear = (int)_ctx->Returns[0];
+            }
+        }
+
+        if (_hClockMonth != 0)
+        {
+            Begin();
+            if (Invoke(_hClockMonth))
+            {
+                _clockMonth = (int)_ctx->Returns[0];
+            }
+        }
+
+        if (_hClockDay != 0)
+        {
+            Begin();
+            if (Invoke(_hClockDay))
+            {
+                _clockDay = (int)_ctx->Returns[0];
+            }
+        }
+
+        int minuteOfDay = Math.Max(0, Math.Min(1439, (_clockHours * 60) + _clockMinutes));
+        long? dateMinutes = DateMinutesFrom1900(_clockYear, _clockMonth, _clockDay);
+        if (dateMinutes.HasValue)
+        {
+            _hasGameDate = true;
+            _dateMinutes = dateMinutes.Value;
+        }
+        else
+        {
+            _hasGameDate = false;
+            if (_lastMinuteOfDay >= 0)
+            {
+                int delta = (minuteOfDay - _lastMinuteOfDay + 1440) % 1440;
+                // More than half a day forward in one read is the clock going back (a checkpoint): not counted.
+                if (delta <= 720)
+                {
+                    _sessionMinutes += delta;
+                }
+            }
+
+            _lastMinuteOfDay = minuteOfDay;
+        }
     }
+
+    /// <summary>Minutes from 1900-01-01 00:00 to the start of the game's day, or null when the date is implausible.</summary>
+    internal static long? DateMinutesFrom1900(int year, int month, int dayOfMonth)
+    {
+        if (year < 1900 || year > 9999)
+        {
+            return null;
+        }
+
+        int monthIndex = month >= 12 ? month - 1 : month;
+        monthIndex = Math.Max(0, Math.Min(11, monthIndex));
+        var date = new DateTime(year, monthIndex + 1, 1, 0, 0, 0, DateTimeKind.Utc)
+            .AddDays(Math.Max(1, Math.Min(31, dayOfMonth)) - 1);
+        return ((long)Math.Floor((date - ClockEpoch).TotalDays) * 1440L);
+    }
+
+    // --------------------------------------------------------------- spawning
 
     private void PollSpawns(long nowMs)
     {
@@ -824,7 +1068,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
         foreach (PedRecord rec in new List<PedRecord>(_records.Values))
         {
-            if (rec.Resolved || rec.Failed)
+            if (rec.Resolved || rec.Failed || rec.DespawnRequested)
             {
                 continue;
             }
@@ -838,7 +1082,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
             if (!rec.CreateCalled)
             {
-                if (nowMs > rec.ModelDeadlineMs)
+                if (rec.ModelRequested && nowMs > rec.ModelDeadlineMs)
                 {
                     rec.Failed = true;
                     ReleaseModel(rec);
@@ -846,7 +1090,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                     continue;
                 }
 
-                if (_hModelLoaded != 0)
+                if (rec.ModelRequested && _hModelLoaded != 0)
                 {
                     Begin();
                     ArgU64(rec.ModelHash);
@@ -857,6 +1101,9 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                     }
                 }
 
+                // Remember nearby peds before creation so an existing ambient ped of the same model is
+                // never claimed as the freshly spawned one.
+                rec.PreExistingHandles = CaptureNearbyHandles();
                 Begin();
                 ArgU64(rec.ModelHash);
                 ArgVec3(rec.SpawnPos);
@@ -867,13 +1114,13 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 {
                     rec.CreateCalled = true;
                     rec.PendingUntilMs = nowMs + 15000;
-                    Log(LogLevel.Info, "Vendetta: spawn create accepted " + rec.Value + " model=" + rec.ModelKey + " pos=(" + rec.SpawnPos.X.ToString("F1") + "," + rec.SpawnPos.Y.ToString("F1") + "," + rec.SpawnPos.Z.ToString("F1") + ")");
+                    Log(LogLevel.Info, "Vendetta: spawn create accepted " + rec.Value + " model=" + rec.ModelKey + " pos=(" + rec.SpawnPos.X.ToString("F1", CultureInfo.InvariantCulture) + "," + rec.SpawnPos.Y.ToString("F1", CultureInfo.InvariantCulture) + "," + rec.SpawnPos.Z.ToString("F1", CultureInfo.InvariantCulture) + ")");
                 }
                 else
                 {
                     rec.Failed = true;
                     ReleaseModel(rec);
-                    Log(LogLevel.Warning, "Vendetta: spawn refused model=" + rec.ModelKey + " pos=(" + rec.SpawnPos.X.ToString("F1") + "," + rec.SpawnPos.Y.ToString("F1") + "," + rec.SpawnPos.Z.ToString("F1") + ") status=" + createOk + " result=" + createResult);
+                    Log(LogLevel.Warning, "Vendetta: spawn refused model=" + rec.ModelKey + " pos=(" + rec.SpawnPos.X.ToString("F1", CultureInfo.InvariantCulture) + "," + rec.SpawnPos.Y.ToString("F1", CultureInfo.InvariantCulture) + "," + rec.SpawnPos.Z.ToString("F1", CultureInfo.InvariantCulture) + ") status=" + createOk + " result=" + createResult);
                 }
 
                 continue;
@@ -887,9 +1134,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 continue;
             }
 
-            ulong foundLo;
-            ulong foundHi;
-            if (!TryFindClosestPed(rec.SpawnPos, out foundLo, out foundHi))
+            if (!TryFindClosestPed(rec, out ulong foundLo, out ulong foundHi))
             {
                 continue;
             }
@@ -902,6 +1147,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             rec.Resolved = true;
             rec.HandleLo = foundLo;
             rec.HandleHi = foundHi;
+            rec.FightHealthInitialized = false;
             ReleaseModel(rec);
             Log(LogLevel.Info, "Vendetta: spawn " + rec.Value + " resolved to ped 0x" + foundHi.ToString("X8") + ":" + foundLo.ToString("X8"));
 
@@ -919,15 +1165,42 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         }
     }
 
-    private bool TryFindClosestPed(Vec3 pos, out ulong lo, out ulong hi)
+    private HashSet<HandleKey>? CaptureNearbyHandles()
+    {
+        if (_hNearbyPeds == 0 || (_playerLo == 0 && _playerHi == 0))
+        {
+            return null;
+        }
+
+        _nearbyBuf[0] = 0;
+        Begin();
+        ArgHandle(_playerLo, _playerHi);
+        ArgPtr(_nearbyBuf);
+        ArgI32(-1);
+        if (!Invoke(_hNearbyPeds))
+        {
+            return null;
+        }
+
+        var handles = new List<HandleKey>();
+        if (!ViseMemory.TryReadEntityArray(_nearbyBuf[0], handles))
+        {
+            return null;
+        }
+
+        return new HashSet<HandleKey>(handles);
+    }
+
+    private bool TryFindClosestPed(PedRecord rec, out ulong lo, out ulong hi)
     {
         lo = 0;
         hi = 0;
-        if (_hClosestPed == 0)
+        if (_hClosestPed == 0 || _hEntityModel == 0)
         {
             return false;
         }
 
+        Vec3 pos = rec.SpawnPos;
         _outPed[0] = 0;
         _outPed[1] = 0;
         Begin();
@@ -957,30 +1230,26 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             return false;
         }
 
-        // Only accept a ped of the requested model when the native is available.
-        if (_hEntityModel != 0)
+        // Require a working model read and the exact model this request asked for.
+        Begin();
+        ArgHandle(lo, hi);
+        if (!Invoke(_hEntityModel))
         {
-            Begin();
-            ArgHandle(lo, hi);
-            if (Invoke(_hEntityModel))
-            {
-                ulong model = _ctx->Returns[0];
-                bool matched = false;
-                foreach (PedRecord rec in _records.Values)
-                {
-                    if (!rec.Resolved && rec.ModelHash == model)
-                    {
-                        matched = true;
-                        break;
-                    }
-                }
+            return false;
+        }
 
-                if (!matched)
-                {
-                    // The closest ped belongs to another spawn request, retry next poll.
-                    return false;
-                }
-            }
+        if (_ctx->Returns[0] != rec.ModelHash)
+        {
+            lo = 0;
+            hi = 0;
+            return false;
+        }
+
+        if (rec.PreExistingHandles != null && rec.PreExistingHandles.Contains(new HandleKey(lo, hi)))
+        {
+            lo = 0;
+            hi = 0;
+            return false;
         }
 
         return true;
@@ -1004,7 +1273,6 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         ulong lo = rec.HandleLo;
         ulong hi = rec.HandleHi;
         int maxHealth = 200 + (Math.Max(1, Math.Min(20, rec.Power)) * 25);
-        int health = maxHealth;
 
         // Match VISE's configure_spawned_ped hygiene for async-created peds.
         if (_hSetVisible != 0)
@@ -1041,7 +1309,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             Invoke(_hPlaceOnGround);
         }
 
-        // Never let the ped leave the fight or score critical hits.
+        // Never let the ped leave the fight; critical hits stay off so its configured accuracy decides.
         CallSetConfigFlag(lo, hi, 222, true);
         CallSetConfigFlag(lo, hi, 209, true);
         CallSetBlocking(lo, hi, false);
@@ -1065,7 +1333,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             Begin();
             ArgHandle(lo, hi);
             ArgI32(79); // PerfectAccuracy
-            ArgBool(true);
+            ArgBool(false);
             Invoke(_hSetCombatAttributes);
 
             Begin();
@@ -1079,25 +1347,32 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         {
             Begin();
             ArgHandle(lo, hi);
-            ArgI32(Math.Max(10, Math.Min(95, rec.RequestedAccuracy)));
+            ArgI32(rec.RequestedAccuracy);
             Invoke(_hSetPedAccuracy);
         }
 
         if (_hGiveWeaponCollection != 0)
         {
-            Begin();
-            ArgHandle(lo, hi);
-            ArgU64(0x00000000ADBC0C67UL); // lo_police_officer loadout
-            ArgU64(0x00000000066532DDUL); // reason hash from VISE cookbook
-            bool ok = Invoke(_hGiveWeaponCollection);
-            if (!ok)
+            if (rec.IsPolice)
             {
-                Log(LogLevel.Warning, "Vendetta: weapon collection native failed for ped " + rec.Value);
+                Begin();
+                ArgHandle(lo, hi);
+                ArgU64(0x00000000ADBC0C67UL); // lo_police_officer, the only collection verified on 1.0.2.1
+                ArgU64(0x00000000066532DDUL); // LoadOut add-reason hash
+                bool ok = Invoke(_hGiveWeaponCollection);
+                if (!ok)
+                {
+                    Log(LogLevel.Warning, "Vendetta: police weapon collection failed for ped " + rec.Value);
+                }
+            }
+            else
+            {
+                Log(LogLevel.Warning, "Vendetta: no verified weapon collection for faction " + rec.FactionId + " (categories=" + string.Join(",", rec.WeaponCategories) + "); ped " + rec.Value + " keeps the game's default loadout.");
             }
         }
 
         rec.HealthRatio = 1f;
-        Log(LogLevel.Info, "Vendetta: configured ped " + rec.Value + " hp=" + health + " acc=" + rec.RequestedAccuracy + " weapon=police_loadout");
+        Log(LogLevel.Info, "Vendetta: configured ped " + rec.Value + " hp=" + maxHealth + " acc=" + rec.RequestedAccuracy + " faction=" + rec.FactionId + " model=" + rec.ModelKey);
     }
 
     private void CallSetConfigFlag(ulong lo, ulong hi, int flag, bool value)
@@ -1136,7 +1411,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
         if (rec.Behavior == BehaviorKind.Flee)
         {
-            // No flee-task native verified yet; keep the ped passive for now.
+            // No flee-task native verified on 1.0.2.1 yet; the ped stays passive and flees in outcome only.
             return;
         }
 
@@ -1162,19 +1437,34 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         ArgI32(0);
         ArgI32(0);
         bool ok = Invoke(_hTaskCombatPed);
-        Log(ok ? LogLevel.Info : LogLevel.Warning, "Vendetta: TaskCombatPed " + rec.Value.ToString() + " -> player " + (ok ? "accepted" : "failed"));
+        Log(ok ? LogLevel.Info : LogLevel.Warning, "Vendetta: TaskCombatPed " + rec.Value.ToString(CultureInfo.InvariantCulture) + " -> target " + (ok ? "accepted" : "failed"));
     }
+
+    // ----------------------------------------------------------- ped tracking
 
     private void PollResolvedPeds(long nowMs)
     {
         foreach (PedRecord rec in new List<PedRecord>(_records.Values))
         {
-            if (!rec.Resolved || rec.DespawnRequested)
+            if (!rec.Resolved || rec.Deleted)
             {
                 continue;
             }
 
             RefreshPed(rec, force: false);
+
+            if (rec.DespawnRequested)
+            {
+                // onlyWhenOffscreen: keep the ped alive until it is offscreen or dead.
+                if (rec.PendingOffscreenDespawn && rec.Alive && IsOnScreen(rec.HandleLo, rec.HandleHi))
+                {
+                    continue;
+                }
+
+                DeleteResolved(rec, rec.PendingOffscreenDespawn ? "despawn offscreen" : "despawn");
+                continue;
+            }
+
             if (!rec.Alive && !rec.DeadReported)
             {
                 rec.DeadReported = true;
@@ -1256,14 +1546,14 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private void DeleteResolved(PedRecord rec, string reason)
     {
         ReleaseModel(rec);
+        rec.DespawnRequested = true;
+        RemoveFighter(rec.Value);
         if (!rec.Resolved || rec.Deleted)
         {
-            rec.DespawnRequested = true;
             return;
         }
 
         rec.Deleted = true;
-        rec.DespawnRequested = true;
 
         ulong lo = rec.HandleLo;
         ulong hi = rec.HandleHi;
@@ -1287,6 +1577,396 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         }
 
         _records.Remove(rec.Value);
+    }
+
+    // ---------------------------------------------------------- fights / world
+
+    private void PollCombat(long nowMs)
+    {
+        if (_lastScanMs < 0 || nowMs - _lastScanMs >= ScanIntervalMilliseconds)
+        {
+            _lastScanMs = nowMs;
+            ScanNearbyPeds(nowMs);
+        }
+
+        UpdateTrackedFighters(nowMs);
+
+        if (_playerDamagedThisTick && _fighters.Count > 0)
+        {
+            _fightLastActiveMs = nowMs;
+        }
+
+        if (!_inFight)
+        {
+            return;
+        }
+
+        bool allDone = true;
+        foreach (FighterState fighter in _fighters.Values)
+        {
+            if (fighter.Alive && !fighter.Missing && !fighter.Fleeing && fighter.InCombat)
+            {
+                allDone = false;
+                break;
+            }
+        }
+
+        long quiet = nowMs - _fightLastActiveMs;
+        if (quiet >= FightSilenceMilliseconds || (allDone && quiet >= FightAllDoneMilliseconds))
+        {
+            ResolveFight(nowMs);
+        }
+    }
+
+    private void ScanNearbyPeds(long nowMs)
+    {
+        if (_hNearbyPeds == 0 || (_playerLo == 0 && _playerHi == 0))
+        {
+            MarkUnseenAmbientMissing();
+            return;
+        }
+
+        _nearbyBuf[0] = 0;
+        Begin();
+        ArgHandle(_playerLo, _playerHi);
+        ArgPtr(_nearbyBuf);
+        ArgI32(-1);
+        if (!Invoke(_hNearbyPeds) || !ViseMemory.TryReadEntityArray(_nearbyBuf[0], _nearbyHandles))
+        {
+            MarkUnseenAmbientMissing();
+            return;
+        }
+
+        _scanSerial++;
+        var playerKey = new HandleKey(_playerLo, _playerHi);
+        foreach (HandleKey handle in _nearbyHandles)
+        {
+            if (handle.Equals(playerKey) || FindTrackedByHandle(handle) != null)
+            {
+                continue;
+            }
+
+            if (!_ambientByHandle.TryGetValue(handle, out long id))
+            {
+                id = _nextAmbientId++;
+                var created = new AmbientPed { Id = id, Handle = handle };
+                ulong model = ReadEntityModel(handle);
+                created.ModelHash = model;
+                created.FactionId = model != 0 && _modelFactions.TryGetValue(model, out string? factionId) ? factionId : null;
+                created.ModelKey = FormatModelKey(model);
+                _ambientById[id] = created;
+                _ambientByHandle[handle] = id;
+            }
+
+            AmbientPed ambient = _ambientById[id];
+            ambient.SeenSerial = _scanSerial;
+            ambient.Missing = false;
+            UpdateAmbientPed(ambient, nowMs);
+        }
+
+        MarkUnseenAmbientMissing();
+    }
+
+    private void MarkUnseenAmbientMissing()
+    {
+        var remove = new List<long>();
+        foreach (AmbientPed ambient in _ambientById.Values)
+        {
+            if (ambient.SeenSerial == _scanSerial)
+            {
+                continue;
+            }
+
+            ambient.Missing = true;
+            if (_fighters.TryGetValue(ambient.Id, out FighterState? fighter))
+            {
+                fighter.Missing = true;
+            }
+            else
+            {
+                remove.Add(ambient.Id);
+            }
+        }
+
+        foreach (long id in remove)
+        {
+            AmbientPed ambient = _ambientById[id];
+            _ambientByHandle.Remove(ambient.Handle);
+            _ambientById.Remove(id);
+        }
+    }
+
+    private void UpdateAmbientPed(AmbientPed ambient, long nowMs)
+    {
+        HandleKey handle = ambient.Handle;
+        Vec3 pos = ReadCoords(handle.Lo, handle.Hi, true);
+        if (IsFinite(pos))
+        {
+            ambient.Position = pos;
+        }
+
+        int health = ReadInt(_hEntityHealth, handle.Lo, handle.Hi);
+        int max = Math.Max(1, ReadInt(_hGetPedMaxHealth, handle.Lo, handle.Hi));
+        bool dead = health <= 0;
+        if (!dead && _hIsPedDeadOrDying != 0)
+        {
+            Begin();
+            ArgHandle(handle.Lo, handle.Hi);
+            ArgBool(false);
+            dead = Invoke(_hIsPedDeadOrDying) && (_ctx->Returns[0] & 0xFF) != 0;
+        }
+
+        float ratio = dead ? 0f : Math.Max(0f, Math.Min(1f, (float)health / max));
+        bool healthDrop = ambient.HasHealth && ratio < ambient.PreviousHealthRatio - 0.01f;
+        ambient.HasHealth = true;
+        ambient.PreviousHealthRatio = ratio;
+        ambient.Alive = !dead;
+        ambient.HealthRatio = ratio;
+
+        bool inCombat = !dead && IsPedInCombat(handle.Lo, handle.Hi);
+        bool fleeing = !dead && InvokeEntityBool(_hIsPedFleeing, handle.Lo, handle.Hi);
+        bool damagedByPlayer = InvokeDamagedBy(handle.Lo, handle.Hi);
+        ambient.InCombat = inCombat;
+        ambient.Fleeing = fleeing;
+        ambient.DamagedByPlayer = damagedByPlayer;
+
+        ObserveFighter(ambient.Id, false, ambient.Alive, ratio, ambient.Position, fleeing, inCombat, damagedByPlayer, healthDrop, nowMs);
+    }
+
+    private void UpdateTrackedFighters(long nowMs)
+    {
+        foreach (PedRecord rec in new List<PedRecord>(_records.Values))
+        {
+            if (!rec.Resolved || rec.Deleted || rec.DespawnRequested)
+            {
+                continue;
+            }
+
+            bool inFight = _fighters.ContainsKey(rec.Value);
+            if (!rec.Alive && !inFight)
+            {
+                continue;
+            }
+
+            bool healthDrop = rec.FightHealthInitialized && rec.HealthRatio < rec.PreviousFightHealth - 0.01f;
+            rec.FightHealthInitialized = true;
+            rec.PreviousFightHealth = rec.HealthRatio;
+
+            bool inCombat = rec.Alive && IsPedInCombat(rec.HandleLo, rec.HandleHi);
+            bool fleeing = rec.Behavior == BehaviorKind.Flee;
+            ObserveFighter(rec.Value, true, rec.Alive, rec.HealthRatio, rec.Position, fleeing, inCombat, false, healthDrop, nowMs);
+        }
+
+        // A tracked fighter whose record was despawned/deleted is gone from the fight.
+        foreach (FighterState fighter in _fighters.Values)
+        {
+            if (fighter.IsTracked && !_records.ContainsKey(fighter.Key))
+            {
+                fighter.Missing = true;
+            }
+        }
+    }
+
+    private void ObserveFighter(long key, bool tracked, bool alive, float health, Vec3 pos, bool fleeing, bool inCombat, bool damagedByPlayer, bool damagedNow, long nowMs)
+    {
+        bool existing = _fighters.TryGetValue(key, out FighterState? fighter);
+        bool joins = (alive && (inCombat || damagedByPlayer || damagedNow)) || (!alive && (existing || damagedNow));
+        if (!existing)
+        {
+            if (!joins)
+            {
+                return;
+            }
+
+            fighter = new FighterState { Key = key, IsTracked = tracked };
+            _fighters[key] = fighter;
+            if (!_inFight)
+            {
+                _inFight = true;
+                _fightStartMs = nowMs;
+                _fightLastActiveMs = nowMs;
+                _combatPlayerDied = false;
+                Log(LogLevel.Info, "Vendetta: fight starting (ped " + key + ").");
+            }
+        }
+
+        FighterState f = fighter!;
+        bool wasAlive = f.HasReading ? f.Alive : true;
+        f.HasReading = true;
+        f.IsTracked = tracked;
+        f.Alive = alive;
+        f.HealthRatio = health;
+        f.Position = pos;
+        f.Fleeing = fleeing;
+        f.Missing = false;
+        f.InCombat = inCombat;
+        f.DamagedByPlayer = damagedByPlayer;
+
+        if (alive && (inCombat || damagedNow || (!existing && damagedByPlayer)))
+        {
+            _fightLastActiveMs = nowMs;
+        }
+        else if (wasAlive && !alive)
+        {
+            _fightLastActiveMs = nowMs;
+        }
+
+        if (!existing)
+        {
+            Log(LogLevel.Info, "Vendetta: ped " + key + (tracked ? " (mod)" : string.Empty) + " joined the fight" + (inCombat ? " (in combat)" : damagedByPlayer ? " (damaged by player)" : string.Empty) + ".");
+        }
+    }
+
+    private void ResolveFight(long nowMs)
+    {
+        var fight = new CombatResolved
+        {
+            At = Now,
+            PlayerDied = _combatPlayerDied,
+            Killer = PedHandle.None,
+            Protagonist = ActiveCharacter,
+            PlayerWasMasked = false,
+            Zone = ZoneAt(_playerPos),
+            Street = null,
+            WeaponCategory = null,
+        };
+
+        var details = new List<string>();
+        foreach (FighterState f in _fighters.Values)
+        {
+            CombatOutcome outcome;
+            if (!f.Alive)
+            {
+                outcome = CombatOutcome.Dead;
+            }
+            else if (f.Fleeing || f.Missing || FlatDistance(f.Position, _playerPos) > 60f)
+            {
+                outcome = CombatOutcome.Fled;
+            }
+            else
+            {
+                outcome = CombatOutcome.Alive;
+            }
+
+            float ratio = f.Alive ? Math.Max(0f, Math.Min(1f, f.HealthRatio)) : 0f;
+            fight.Participants.Add(new CombatParticipant
+            {
+                Ped = new PedHandle(f.Key),
+                Outcome = outcome,
+                HealthRatio = ratio,
+                WorstDamage = DamageCause.Unknown,
+            });
+            details.Add(f.Key + " " + outcome + " at " + (int)Math.Round(ratio * 100f) + "%");
+        }
+
+        if (fight.Participants.Count > 0 || _combatPlayerDied)
+        {
+            _events.Add(fight);
+            Log(LogLevel.Info, "Vendetta: fight over after " + ((nowMs - _fightStartMs) / 1000) + " s, " + fight.Participants.Count + " peds"
+                + (_combatPlayerDied ? ", player dead" : string.Empty) + (details.Count > 0 ? " (" + string.Join(", ", details) + ")" : string.Empty));
+        }
+
+        _fighters.Clear();
+        _inFight = false;
+        _combatPlayerDied = false;
+    }
+
+    private void ClearFightState()
+    {
+        _fighters.Clear();
+        _inFight = false;
+        _combatPlayerDied = false;
+    }
+
+    private void RemoveFighter(long key)
+    {
+        if (_fighters.TryGetValue(key, out FighterState? fighter))
+        {
+            fighter.Missing = true;
+        }
+    }
+
+    private PedRecord? FindTrackedByHandle(HandleKey handle)
+    {
+        foreach (PedRecord rec in _records.Values)
+        {
+            if (rec.Resolved && rec.HandleLo == handle.Lo && rec.HandleHi == handle.Hi)
+            {
+                return rec;
+            }
+        }
+
+        return null;
+    }
+
+    private ulong ReadEntityModel(HandleKey handle)
+    {
+        if (_hEntityModel == 0)
+        {
+            return 0;
+        }
+
+        Begin();
+        ArgHandle(handle.Lo, handle.Hi);
+        return Invoke(_hEntityModel) ? _ctx->Returns[0] : 0;
+    }
+
+    private bool IsPedInCombat(ulong pedLo, ulong pedHi)
+    {
+        if (_hIsPedInCombat == 0 || (_playerLo == 0 && _playerHi == 0))
+        {
+            return false;
+        }
+
+        Begin();
+        ArgHandle(pedLo, pedHi);
+        ArgHandle(_playerLo, _playerHi);
+        return Invoke(_hIsPedInCombat) && (_ctx->Returns[0] & 0xFF) != 0;
+    }
+
+    private bool InvokeEntityBool(ulong hash, ulong lo, ulong hi)
+    {
+        if (hash == 0)
+        {
+            return false;
+        }
+
+        Begin();
+        ArgHandle(lo, hi);
+        return Invoke(hash) && (_ctx->Returns[0] & 0xFF) != 0;
+    }
+
+    private bool InvokeDamagedBy(ulong pedLo, ulong pedHi)
+    {
+        if (_hDamagedByEntity == 0 || (_playerLo == 0 && _playerHi == 0))
+        {
+            return false;
+        }
+
+        Begin();
+        ArgHandle(pedLo, pedHi);
+        ArgHandle(_playerLo, _playerHi);
+        ArgBool(true);
+        return Invoke(_hDamagedByEntity) && (_ctx->Returns[0] & 0xFF) != 0;
+    }
+
+    private bool IsOnScreen(ulong lo, ulong hi)
+    {
+        if (_hOnScreen == 0)
+        {
+            return false;
+        }
+
+        Begin();
+        ArgHandle(lo, hi);
+        return Invoke(_hOnScreen) && (_ctx->Returns[0] & 0xFF) != 0;
+    }
+
+    private static float FlatDistance(Vec3 a, Vec3 b)
+    {
+        float dx = a.X - b.X;
+        float dy = a.Y - b.Y;
+        return (float)Math.Sqrt((dx * dx) + (dy * dy));
     }
 
     // ----------------------------------------------------------- native helpers
@@ -1407,38 +2087,96 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         return new Vec3(x, y, z);
     }
 
-    private string ChooseModel(SquadRequest request)
+    private string ChooseModel(SquadRequest request, int index, string? rivalModel)
     {
-        string key = request.RivalAppearance.ModelKey;
-        if (!string.IsNullOrWhiteSpace(key))
+        IReadOnlyList<string> models = _factionSpawnModels.TryGetValue(request.FactionId ?? string.Empty, out List<string>? list)
+            ? list
+            : (IReadOnlyList<string>)Array.Empty<string>();
+        int seed = request.RivalAppearance != null ? request.RivalAppearance.Seed : 0;
+
+        if (index == 0)
         {
-            return key;
+            string? own = request.RivalAppearance != null ? request.RivalAppearance.ModelKey : null;
+            if (!string.IsNullOrWhiteSpace(own) && IsSpawnableKey(own!))
+            {
+                return own!.Trim();
+            }
+
+            if (models.Count > 1)
+            {
+                return models[SeedIndex(seed, models.Count)];
+            }
+
+            if (models.Count == 1)
+            {
+                return models[0];
+            }
+
+            return _defaultModelKey;
         }
 
-        FactionDefinition? faction = _data.Faction(request.FactionId);
-        if (faction != null)
+        if (models.Count > 1)
         {
-            // adapterKeys.gta6.spawnModels is adapter-specific JSON.
-            if (faction.AdapterKeys.TryGetValue("gta6", out Newtonsoft.Json.Linq.JToken? token) && token is Newtonsoft.Json.Linq.JObject obj)
+            return models[SeedIndex(seed + index, models.Count)];
+        }
+
+        if (models.Count == 1)
+        {
+            return models[0];
+        }
+
+        return !string.IsNullOrEmpty(rivalModel) ? rivalModel! : _defaultModelKey;
+    }
+
+    private static int SeedIndex(int seed, int count)
+    {
+        if (count <= 1)
+        {
+            return 0;
+        }
+
+        return (int)((uint)seed % (uint)count);
+    }
+
+    private static bool IsSpawnableKey(string key)
+    {
+        string trimmed = key.Trim();
+        if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (trimmed.Length == 16)
+        {
+            bool allHex = true;
+            for (int i = 0; i < trimmed.Length && allHex; i++)
             {
-                Newtonsoft.Json.Linq.JArray? list = obj["spawnModels"] as Newtonsoft.Json.Linq.JArray;
-                if (list != null && list.Count > 0)
-                {
-                    string? candidate = list[0]?.ToString();
-                    if (!string.IsNullOrWhiteSpace(candidate))
-                    {
-                        return candidate!;
-                    }
-                }
+                char c = trimmed[i];
+                allHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            }
+
+            if (allHex)
+            {
+                return false;
             }
         }
 
-        return _defaultModelKey;
+        return true;
     }
 
-    private static Vec3 OffsetSpawn(Vec3 center, float headingDeg, int index)
+    private static string FormatModelKey(ulong model)
     {
-        if (index == 0)
+        if (model == 0)
+        {
+            return string.Empty;
+        }
+
+        return "0x" + model.ToString("X16", CultureInfo.InvariantCulture);
+    }
+
+    internal static Vec3 OffsetSpawn(Vec3 center, float headingDeg, int index)
+    {
+        if (index <= 0)
         {
             return center;
         }
@@ -1452,7 +2190,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         return new Vec3(center.X + (float)(rightX * distance), center.Y + (float)(rightY * distance), center.Z);
     }
 
-    private static bool IsFinite(Vec3 p)
+    internal static bool IsFinite(Vec3 p)
     {
         return float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z);
     }
@@ -1578,11 +2316,14 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         public float HeadingRad;
         public int RequestedAccuracy;
         public int Power;
+        public bool IsPolice;
+        public List<string> WeaponCategories = new List<string>();
         public bool Resolved;
         public bool Failed;
         public bool Alive = true;
         public bool DeadReported;
         public bool DespawnRequested;
+        public bool PendingOffscreenDespawn;
         public bool Deleted;
         public bool BehaviorSet;
         public BehaviorKind Behavior;
@@ -1590,13 +2331,49 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         public ulong HandleLo;
         public ulong HandleHi;
         public float HealthRatio = 1f;
+        public bool FightHealthInitialized;
+        public float PreviousFightHealth = 1f;
         public long PendingUntilMs;
         public long ModelDeadlineMs;
         public bool ModelRequested;
         public bool ModelReleased;
         public bool CreateCalled;
+        public HashSet<HandleKey>? PreExistingHandles;
         public long LastFindMs;
         public long LastRefreshMs;
         public RivalCard? Card;
+    }
+
+    private sealed class AmbientPed
+    {
+        public long Id;
+        public HandleKey Handle;
+        public ulong ModelHash;
+        public string? FactionId;
+        public string ModelKey = string.Empty;
+        public Vec3 Position;
+        public bool Alive = true;
+        public float HealthRatio = 1f;
+        public bool HasHealth;
+        public float PreviousHealthRatio = 1f;
+        public bool InCombat;
+        public bool Fleeing;
+        public bool DamagedByPlayer;
+        public bool Missing;
+        public long SeenSerial = -1;
+    }
+
+    private sealed class FighterState
+    {
+        public long Key;
+        public bool IsTracked;
+        public bool HasReading;
+        public bool Alive = true;
+        public float HealthRatio = 1f;
+        public Vec3 Position;
+        public bool Fleeing;
+        public bool Missing;
+        public bool InCombat;
+        public bool DamagedByPlayer;
     }
 }

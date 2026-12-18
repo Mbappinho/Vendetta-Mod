@@ -37,6 +37,22 @@ jobs:
           path: sim-out
           if-no-files-found: ignore
 
+  vise-adapter:
+    # Experimental VISE route: unit tests for the adapter helpers and a cross-compiled loader.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test VISE adapter
+        run: dotnet test tests/Vendetta.Adapter.Vise.Tests/Vendetta.Adapter.Vise.Tests.csproj --configuration Release
+      - name: Cross-compile loader
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64
+          x86_64-w64-mingw32-g++ -shared -O2 -std=c++17 -o VendettaLoader.asi src/Vendetta.Loader/VendettaLoader.cpp -static-libgcc -static-libstdc++
+
   gta6-linux:
     # GTA 6 adapter on Linux: core compiled to native code (NativeAOT), plugin run in the ScriptHook VI
     # simulator, then a whole playthrough (fight, rival, return, death, save, load) in the native core

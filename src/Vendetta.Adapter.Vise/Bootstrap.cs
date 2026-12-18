@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -9,7 +10,7 @@ using Vendetta.Core.Engine;
 using Vendetta.Core.Model;
 using Vendetta.Core.Persistence;
 
-namespace Vendetta.Adapter;
+namespace Vendetta.Adapter.Vise;
 
 /// <summary>
 /// Entry points called from the native VISE loader (.asi).
@@ -26,6 +27,9 @@ public static unsafe class Bootstrap
     private static double _debugSpawnAfterSeconds;
     private static bool _debugSpawned;
     private static Vec3 _debugSpawnBase;
+    private static string _debugFactionId = "saltwater_kings";
+    private static string _debugModelKey = "ie_gange_m_00";
+    private static List<string> _debugWeapons = new List<string> { "pistol" };
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     public static int Start(IntPtr hostPointer, IntPtr pluginDirectoryUtf16)
@@ -62,7 +66,17 @@ public static unsafe class Bootstrap
             BalanceSettings balance = data.Balance.Resolve(preset);
             string modelKey = modelOverride ?? "ie_gange_m_00";
             _bridge = new ViseGameBridge(_native, data, modelKey);
-            _bridge.SetClockDayLength(balance.RealMinutesPerGameDay);
+            _bridge.SetClockDayLength(balance.GameMinutesPerSimDay);
+            _debugModelKey = modelKey;
+            foreach (FactionDefinition faction in data.Factions.Factions)
+            {
+                if (faction.Kind == RivalKind.Gang)
+                {
+                    _debugFactionId = faction.Id;
+                    _debugWeapons = new List<string>(faction.PreferredWeapons);
+                    break;
+                }
+            }
 
             string saveDirectory = Path.Combine(_managedDirectory, "saves");
             Directory.CreateDirectory(saveDirectory);
@@ -200,15 +214,15 @@ public static unsafe class Bootstrap
         var request = new SquadRequest
         {
             RivalId = 9001,
-            FactionId = "gang",
-            RivalAppearance = new Appearance { ModelKey = "a_m_y_skater_01" },
+            FactionId = _debugFactionId,
+            RivalAppearance = new Appearance { ModelKey = _debugModelKey },
             Power = 5,
             EscortCount = 0,
             WithVehicle = false,
             AccuracyBonus = 0,
             Position = spawnPos,
             Heading = 270f,
-            WeaponCategories = new System.Collections.Generic.List<string> { "pistol" },
+            WeaponCategories = new List<string>(_debugWeapons),
         };
 
         _native.Log(2, string.Format("Vendetta: [test] spawning dummy rival near player ({0:F1},{1:F1},{2:F1}) at ({3:F1},{4:F1},{5:F1})", p.X, p.Y, p.Z, spawnPos.X, spawnPos.Y, spawnPos.Z));
@@ -248,7 +262,7 @@ public static unsafe class Bootstrap
     private static string ResolveManagedDirectory(string pluginDirectory)
     {
         string baseDir = AppContext.BaseDirectory;
-        if (!string.IsNullOrEmpty(baseDir) && File.Exists(Path.Combine(baseDir, "Vendetta.Adapter.dll")))
+        if (!string.IsNullOrEmpty(baseDir) && File.Exists(Path.Combine(baseDir, "Vendetta.Adapter.Vise.dll")))
         {
             return baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
@@ -256,7 +270,7 @@ public static unsafe class Bootstrap
         if (!string.IsNullOrEmpty(pluginDirectory))
         {
             string candidate = Path.Combine(pluginDirectory, "Vendetta");
-            if (File.Exists(Path.Combine(candidate, "Vendetta.Adapter.dll")))
+            if (File.Exists(Path.Combine(candidate, "Vendetta.Adapter.Vise.dll")))
             {
                 return candidate;
             }

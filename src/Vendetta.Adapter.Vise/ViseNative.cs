@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Vendetta.Adapter;
+namespace Vendetta.Adapter.Vise;
 
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct ViseStrView
@@ -79,7 +79,8 @@ internal sealed unsafe class ViseNative
         }
     }
 
-    public ulong Resolve(string name, ulong fallback)
+    /// <summary>Resolves a native by name only; 0 when the host does not know it (no guessed hash fallback).</summary>
+    public ulong Resolve(string name)
     {
         if (_cache.TryGetValue(name, out ulong cached))
         {
@@ -100,11 +101,6 @@ internal sealed unsafe class ViseNative
                     hash = 0;
                 }
             }
-        }
-
-        if (hash == 0)
-        {
-            hash = fallback;
         }
 
         _cache[name] = hash;

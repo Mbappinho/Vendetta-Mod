@@ -21,6 +21,7 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), and what the code actual
 | --- | --- |
 | `src/Vendetta.Core` | The mod's core (C#, netstandard2.0). It knows no game: everything goes through the `IGameBridge` interface. |
 | `src/Vendetta.Adapter.Gta6` | The GTA 6 adapter: implements `IGameBridge` from world snapshots and commands. |
+| `src/Vendetta.Adapter.Vise` | Experimental alternative GTA 6 adapter loaded through VISE (`src/Vendetta.Loader`); see its README for status and limits. |
 | `src/Vendetta.Native` | Core and adapter compiled to a native DLL (NativeAOT): no .NET to install. |
 | `adapters/gta6` | The ScriptHook VI plugin `vendetta.asi` (C++), which loads the native core. |
 | `src/Vendetta.Sim` | Command-line simulator: plays 200 days with 3 player profiles against the real core and checks the 16 pacing invariants. |

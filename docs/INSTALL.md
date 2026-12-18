@@ -104,6 +104,8 @@ Create an empty file named `test.on` in `shvi\plugins\vendetta\` and start the g
 | --- | --- |
 | `src/Vendetta.Core` | The game-agnostic core (C#, netstandard2.0): rivals, memory, simulation, encounter director, taunts, saves. Only talks to a game through `IGameBridge`. |
 | `src/Vendetta.Adapter.Gta6` | `IGameBridge` for GTA 6: reads world snapshots, sends commands through `IGta6Host`. No direct game call. |
+| `src/Vendetta.Adapter.Vise` + `src/Vendetta.Loader` | Experimental alternative GTA 6 adapter and VISE loader (`VendettaLoader.asi`); see its README for install, build and limitations. |
+| `tests/Vendetta.Adapter.Vise.Tests` | Offline unit tests for the VISE adapter helpers. |
 | `src/Vendetta.Native` | Core + adapter compiled to one native DLL with NativeAOT; C interface (`vd_run`, `vd_selftest`, ABI in `adapters/gta6/include/vendetta_abi.h`). |
 | `adapters/gta6` | The C++ ScriptHook VI plugin `vendetta.asi`: calls natives in the game's fibers, runs the core in its own thread. |
 | `src/Vendetta.Sim` | Simulator: 200 days × 3 player profiles against the real core, 16 pacing invariants. |

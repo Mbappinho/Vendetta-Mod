@@ -128,7 +128,7 @@ bool resolve_managed_entrypoints(const std::wstring &managed_dir)
         return false;
     }
 
-    std::wstring runtime_config = managed_dir + L"\\Vendetta.Adapter.runtimeconfig.json";
+    std::wstring runtime_config = managed_dir + L"\\Vendetta.Adapter.Vise.runtimeconfig.json";
     hostfxr_initialize_parameters params{};
     params.size = sizeof(params);
     params.host_path = hostfxr_path.c_str();
@@ -151,8 +151,8 @@ bool resolve_managed_entrypoints(const std::wstring &managed_dir)
     }
 
     auto load = reinterpret_cast<load_assembly_and_get_function_pointer_fn>(load_assembly);
-    std::wstring assembly = managed_dir + L"\\Vendetta.Adapter.dll";
-    const wchar_t *type_name = L"Vendetta.Adapter.Bootstrap, Vendetta.Adapter";
+    std::wstring assembly = managed_dir + L"\\Vendetta.Adapter.Vise.dll";
+    const wchar_t *type_name = L"Vendetta.Adapter.Vise.Bootstrap, Vendetta.Adapter.Vise";
 
     void *start = nullptr;
     rc = load(assembly.c_str(), type_name, L"Start", UnmanagedCallersOnlyMethod, nullptr, &start);
@@ -195,7 +195,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *host, vise_plugin_info_v1 *info)
         info->abi_major = VISE_ABI_MAJOR;
         info->abi_minor = VISE_ABI_MINOR;
         info->name = vise_str_view_t{"Vendetta", 8};
-        info->version = vise_str_view_t{"0.4.0", 5};
+        info->version = vise_str_view_t{"0.2.0", 5};
         info->author = vise_str_view_t{"Vendetta", 8};
     }
 

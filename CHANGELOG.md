@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- Experimental VISE adapter (`src/Vendetta.Adapter`, `src/Vendetta.Loader`): an alternative GTA 6 bridge that loads the managed core in game through the VISE plugin loader. First slice only (spawning, ped tracking, simple combat orders, gameplay gate); see `src/Vendetta.Adapter/README.md` for status and limitations.
+- Experimental VISE adapter (`src/Vendetta.Adapter.Vise`, `src/Vendetta.Loader`): an alternative GTA 6 bridge that loads the managed core in game through the VISE plugin loader. First slice only (spawning, ped tracking, simple combat orders, gameplay gate); see `src/Vendetta.Adapter.Vise/README.md` for status and limitations.
 
 ## 0.2.0 (pre-release, 2026-12-17)
 
