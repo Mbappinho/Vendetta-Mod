@@ -21,6 +21,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vendetta.Adapter.Gta6.Tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vendetta.Replay", "src\Vendetta.Replay\Vendetta.Replay.csproj", "{DCA5CD46-9EAB-4BDD-AC51-7AE755142714}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vendetta.Adapter.Vise", "src\Vendetta.Adapter.Vise\Vendetta.Adapter.Vise.csproj", "{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vendetta.Adapter.Vise.Tests", "tests\Vendetta.Adapter.Vise.Tests\Vendetta.Adapter.Vise.Tests.csproj", "{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +59,14 @@ Global
 		{DCA5CD46-9EAB-4BDD-AC51-7AE755142714}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{DCA5CD46-9EAB-4BDD-AC51-7AE755142714}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{DCA5CD46-9EAB-4BDD-AC51-7AE755142714}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -67,5 +79,7 @@ Global
 		{AE3A9B83-6B99-4778-AE0E-1EE99249D7CB} = {6E1F2A3B-1C4D-4E5F-8A9B-0C1D2E3F4A51}
 		{19A9083D-AAA9-4845-8DB5-50C530147A01} = {6E1F2A3B-1C4D-4E5F-8A9B-0C1D2E3F4A52}
 		{DCA5CD46-9EAB-4BDD-AC51-7AE755142714} = {6E1F2A3B-1C4D-4E5F-8A9B-0C1D2E3F4A51}
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B61} = {6E1F2A3B-1C4D-4E5F-8A9B-0C1D2E3F4A51}
+		{7E9D1F10-4C2A-4B3D-9A51-1D2E3F4A5B62} = {6E1F2A3B-1C4D-4E5F-8A9B-0C1D2E3F4A52}
 	EndGlobalSection
 EndGlobal

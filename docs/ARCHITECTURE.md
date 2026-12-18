@@ -23,6 +23,8 @@ Vendetta.Adapter.Gta6 (netstandard2.0)  IGameBridge for GTA 6, with no call into
 Vendetta.Native (net8.0, NativeAOT)  core + adapter in one native library, C interface (vd_run, vd_selftest)
 Vendetta.Replay (net8.0)            CLI that plays a trace recorded in game through the adapter and core
 Vendetta.Adapter.Gta6.Tests (net8.0)
+Vendetta.Adapter.Vise (net8.0)         experimental IGameBridge through the VISE plugin loader (src/Vendetta.Loader)
+Vendetta.Adapter.Vise.Tests (net8.0)
 adapters/gta6 (C++)                 ScriptHook VI plugin vendetta.asi: snapshots and commands in the game's fibers, loads the native core
 third_party/scripthook-vi           copy of the ScriptHook VI v0.8.1 SDK (headers, simulator engine, CMake)
 ```
