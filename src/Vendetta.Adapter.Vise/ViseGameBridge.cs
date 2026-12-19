@@ -81,6 +81,11 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private readonly ulong _hDamagedByEntity;
     private readonly ulong _hOnScreen;
     private readonly ulong _hShowHint;
+    private readonly ulong _hClearLastDamage;
+    private readonly ulong _hMissionEntity;
+    private readonly ulong _hThreadIterReset;
+    private readonly ulong _hThreadIterNext;
+    private readonly ulong _hScriptName;
 
     private long _nextPlaceholder = -1;
     private long _nextSquad;
@@ -127,6 +132,12 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private long _fightStartMs;
     private long _fightLastActiveMs;
     private bool _combatPlayerDied;
+    private readonly HashSet<uint> _storyScripts = new HashSet<uint>();
+    private readonly HashSet<HandleKey> _resolvedHandles = new HashSet<HandleKey>();
+    private bool _storyContentActive;
+    private float _despawnDistance = 80f;
+    private long _lastStoryScanMs = -1;
+    private bool _loggedStoryNoMissionNative;
     private static readonly DateTime ClockEpoch = new DateTime(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public bool IsGameplayActive => _gameplayActive;
@@ -204,6 +215,11 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         _hDamagedByEntity = _api.Resolve("ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY");
         _hOnScreen = _api.Resolve("ENTITY::IS_ENTITY_ON_SCREEN");
         _hShowHint = _api.Resolve("VISE::_SHOW_HINT");
+        _hClearLastDamage = _api.Resolve("ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY");
+        _hMissionEntity = _api.Resolve("ENTITY::IS_ENTITY_A_MISSION_ENTITY");
+        _hThreadIterReset = _api.Resolve("SCRIPT::SCRIPT_THREAD_ITERATOR_RESET");
+        _hThreadIterNext = _api.Resolve("SCRIPT::SCRIPT_THREAD_ITERATOR_GET_NEXT_THREAD_ID");
+        _hScriptName = _api.Resolve("SCRIPT::GET_NAME_OF_SCRIPT_WITH_THIS_ID");
 
         if (_hCreatePed == 0)
         {
@@ -253,6 +269,57 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         _gameMinutesPerSimDay = gameMinutesPerSimDay > 0 ? gameMinutesPerSimDay : 480;
     }
 
+    public void SetStoryScripts(IEnumerable<string>? scripts)
+    {
+        _storyScripts.Clear();
+        if (scripts == null)
+        {
+            return;
+        }
+
+        foreach (string script in scripts)
+        {
+            uint hash = ParseScriptHash(script);
+            if (hash != 0)
+            {
+                _storyScripts.Add(hash);
+            }
+        }
+    }
+
+    public void SetDespawnDistance(float metres)
+    {
+        if (float.IsNaN(metres) || float.IsInfinity(metres) || metres < 0f)
+        {
+            return;
+        }
+
+        _despawnDistance = metres;
+    }
+
+    /// <summary>Parses a story script hash written as 8 hex digits in gta6.json (JOAAT32).</summary>
+    internal static uint ParseScriptHash(string? text)
+    {
+        string value = (text ?? string.Empty).Trim();
+        if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value.Substring(2);
+        }
+
+        if (value.Length == 0 || value.Length > 8)
+        {
+            return 0;
+        }
+
+        return uint.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hash) ? hash : 0;
+    }
+
+    /// <summary>True when a deferred despawn can delete the ped: dead, or offscreen and far enough away.</summary>
+    internal static bool CanDeleteDeferred(bool alive, bool onScreen, float distance, float despawnDistance)
+    {
+        return !alive || (!onScreen && distance >= despawnDistance);
+    }
+
     // ---------------------------------------------------------------- state
 
     public GameClock Now
@@ -274,7 +341,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
     public bool IsPlayerMasked => false;
 
-    public bool IsStoryContentActive => !_playerValid;
+    public bool IsStoryContentActive => !_playerValid || _storyContentActive;
 
     public bool IsPlayerInSafeArea => !_playerValid;
 
@@ -341,7 +408,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             {
                 Handle = ped,
                 IsAlive = ambient.Alive,
-                IsStoryEntity = false,
+                IsStoryEntity = IsStoryEntity(ambient.Handle),
                 FactionId = ambient.FactionId,
                 HealthRatio = ambient.Alive ? Math.Max(0f, Math.Min(1f, ambient.HealthRatio)) : 0f,
                 Position = ambient.Position,
@@ -529,17 +596,24 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             return;
         }
 
-        if (onlyWhenOffscreen && !rec.Deleted && rec.Alive && IsOnScreen(rec.HandleLo, rec.HandleHi))
+        if (onlyWhenOffscreen && !rec.Deleted && rec.Alive)
         {
-            rec.DespawnRequested = true;
-            rec.PendingOffscreenDespawn = true;
-            Log(LogLevel.Info, "Vendetta: despawn " + rec.Value + " deferred until the ped is offscreen or dead.");
-            return;
+            bool onScreen = IsOnScreen(rec.HandleLo, rec.HandleHi);
+            float distance = FlatDistance(rec.Position, _playerPos);
+            if (!CanDeleteDeferred(rec.Alive, onScreen, distance, _despawnDistance))
+            {
+                rec.DespawnRequested = true;
+                rec.PendingOffscreenDespawn = true;
+                Log(LogLevel.Info, string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Vendetta: despawn {0} deferred until the ped is dead, offscreen and at least {1:F0} m away (onScreen={2}, distance={3:F1}).",
+                    rec.Value, _despawnDistance, onScreen, distance));
+                return;
+            }
         }
 
         DeleteResolved(rec, onlyWhenOffscreen ? "despawn" : "despawn immediate");
     }
-
     public void Notify(string text)
     {
         Log(LogLevel.Info, "Vendetta: " + text);
@@ -637,8 +711,9 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             return;
         }
 
-        UpdateClock();
         long nowMs = _mono.ElapsedMilliseconds;
+        UpdateStoryStatus(nowMs);
+        UpdateClock();
         PollSpawns(nowMs);
         PollResolvedPeds(nowMs);
         PollCombat(nowMs);
@@ -717,6 +792,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             _gameplayActive = false;
             _playerValid = false;
             _playerAlive = false;
+            _storyContentActive = true;
             ClearFightState();
             return false;
         }
@@ -769,6 +845,57 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
         _gameplayActive = true;
         return true;
+    }
+
+    /// <summary>
+    /// Scans the game's active script threads for a configured story script. VISE's
+    /// SCRIPT::GET_NAME_OF_SCRIPT_WITH_THIS_ID returns the script's JOAAT32 hash (not a name),
+    /// so storyScripts entries are compared as hex hashes.
+    /// </summary>
+    private void UpdateStoryStatus(long nowMs)
+    {
+        if (nowMs - _lastStoryScanMs < 200)
+        {
+            return;
+        }
+
+        _lastStoryScanMs = nowMs;
+        bool active = false;
+        if (_storyScripts.Count > 0 && _hThreadIterReset != 0 && _hThreadIterNext != 0 && _hScriptName != 0)
+        {
+            Begin();
+            Invoke(_hThreadIterReset);
+            for (int i = 0; i < 4096; i++)
+            {
+                Begin();
+                if (!Invoke(_hThreadIterNext))
+                {
+                    break;
+                }
+
+                int threadId = (int)(uint)_ctx->Returns[0];
+                if (threadId <= 0)
+                {
+                    break;
+                }
+
+                Begin();
+                ArgI32(threadId);
+                if (Invoke(_hScriptName) && _storyScripts.Contains((uint)_ctx->Returns[0]))
+                {
+                    active = true;
+                    break;
+                }
+            }
+        }
+
+        if (active != _storyContentActive)
+        {
+            _storyContentActive = active;
+            Log(LogLevel.Info, active
+                ? "Vendetta: story script active; mission peds are excluded."
+                : "Vendetta: no story script active.");
+        }
     }
 
     private void UpdatePlayer(double dt)
@@ -1455,13 +1582,18 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
             if (rec.DespawnRequested)
             {
-                // onlyWhenOffscreen: keep the ped alive until it is offscreen or dead.
-                if (rec.PendingOffscreenDespawn && rec.Alive && IsOnScreen(rec.HandleLo, rec.HandleHi))
+                // Deferred despawns wait until the ped is dead, or offscreen and far enough away.
+                if (rec.PendingOffscreenDespawn)
                 {
-                    continue;
+                    bool onScreen = rec.Alive && IsOnScreen(rec.HandleLo, rec.HandleHi);
+                    float distance = FlatDistance(rec.Position, _playerPos);
+                    if (!CanDeleteDeferred(rec.Alive, onScreen, distance, _despawnDistance))
+                    {
+                        continue;
+                    }
                 }
 
-                DeleteResolved(rec, rec.PendingOffscreenDespawn ? "despawn offscreen" : "despawn");
+                DeleteResolved(rec, rec.PendingOffscreenDespawn ? "despawn offscreen/far" : "despawn");
                 continue;
             }
 
@@ -1557,6 +1689,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
 
         ulong lo = rec.HandleLo;
         ulong hi = rec.HandleHi;
+        _resolvedHandles.Remove(new HandleKey(lo, hi));
         if (_hSetMissionEntity != 0)
         {
             Begin();
@@ -1646,6 +1779,28 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 continue;
             }
 
+            // The supported adapter excludes mission entities while a mission or scripted
+            // scene runs; open-world activity peds also carry the mission flag, so only
+            // exclude them while story content is active.
+            if (_storyContentActive)
+            {
+                if (_hMissionEntity == 0)
+                {
+                    if (!_loggedStoryNoMissionNative)
+                    {
+                        _loggedStoryNoMissionNative = true;
+                        Log(LogLevel.Warning, "Vendetta: story content active and IS_ENTITY_A_MISSION_ENTITY is unavailable; pausing ambient ped scans.");
+                    }
+
+                    continue;
+                }
+
+                if (IsStoryEntity(handle))
+                {
+                    continue;
+                }
+            }
+
             if (!_ambientByHandle.TryGetValue(handle, out long id))
             {
                 id = _nextAmbientId++;
@@ -1693,6 +1848,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             AmbientPed ambient = _ambientById[id];
             _ambientByHandle.Remove(ambient.Handle);
             _ambientById.Remove(id);
+            _resolvedHandles.Remove(ambient.Handle);
         }
     }
 
@@ -1730,6 +1886,18 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         ambient.Fleeing = fleeing;
         ambient.DamagedByPlayer = damagedByPlayer;
 
+        // A participant whose fight was just resolved must not immediately rejoin
+        // on a stale damage flag. Wait until the game clears HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY.
+        if (_resolvedHandles.Contains(handle))
+        {
+            if (damagedByPlayer)
+            {
+                return;
+            }
+
+            _resolvedHandles.Remove(handle);
+        }
+
         ObserveFighter(ambient.Id, false, ambient.Alive, ratio, ambient.Position, fleeing, inCombat, damagedByPlayer, healthDrop, nowMs);
     }
 
@@ -1746,6 +1914,17 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             if (!rec.Alive && !inFight)
             {
                 continue;
+            }
+
+            var handle = new HandleKey(rec.HandleLo, rec.HandleHi);
+            if (_resolvedHandles.Contains(handle))
+            {
+                if (InvokeDamagedBy(rec.HandleLo, rec.HandleHi))
+                {
+                    continue;
+                }
+
+                _resolvedHandles.Remove(handle);
             }
 
             bool healthDrop = rec.FightHealthInitialized && rec.HealthRatio < rec.PreviousFightHealth - 0.01f;
@@ -1857,6 +2036,25 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
                 WorstDamage = DamageCause.Unknown,
             });
             details.Add(f.Key + " " + outcome + " at " + (int)Math.Round(ratio * 100f) + "%");
+
+            if (f.Alive)
+            {
+                HandleKey? key = null;
+                if (_records.TryGetValue(f.Key, out PedRecord? rec) && rec.Resolved)
+                {
+                    key = new HandleKey(rec.HandleLo, rec.HandleHi);
+                }
+                else if (_ambientById.TryGetValue(f.Key, out AmbientPed? ambient))
+                {
+                    key = ambient.Handle;
+                }
+
+                if (key.HasValue)
+                {
+                    ClearLastDamage(key.Value);
+                    _resolvedHandles.Add(key.Value);
+                }
+            }
         }
 
         if (fight.Participants.Count > 0 || _combatPlayerDied)
@@ -1911,6 +2109,28 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         return Invoke(_hEntityModel) ? _ctx->Returns[0] : 0;
     }
 
+    private bool IsStoryEntity(HandleKey handle)
+    {
+        if (!_storyContentActive || _hMissionEntity == 0 || !handle.IsValid)
+        {
+            return false;
+        }
+
+        return InvokeEntityBool(_hMissionEntity, handle.Lo, handle.Hi);
+    }
+
+    private void ClearLastDamage(HandleKey handle)
+    {
+        if (_hClearLastDamage == 0 || !handle.IsValid)
+        {
+            return;
+        }
+
+        Begin();
+        ArgHandle(handle.Lo, handle.Hi);
+        Invoke(_hClearLastDamage);
+    }
+
     private bool IsPedInCombat(ulong pedLo, ulong pedHi)
     {
         if (_hIsPedInCombat == 0 || (_playerLo == 0 && _playerHi == 0))
@@ -1947,6 +2167,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         ArgHandle(pedLo, pedHi);
         ArgHandle(_playerLo, _playerHi);
         ArgBool(true);
+        ArgBool(false);
         return Invoke(_hDamagedByEntity) && (_ctx->Returns[0] & 0xFF) != 0;
     }
 

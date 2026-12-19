@@ -67,6 +67,25 @@ public static unsafe class Bootstrap
             string modelKey = modelOverride ?? "ie_gange_m_00";
             _bridge = new ViseGameBridge(_native, data, modelKey);
             _bridge.SetClockDayLength(balance.GameMinutesPerSimDay);
+
+            int despawnDistance = 80;
+            var storyScripts = new List<string>();
+            string gameDataPath = Path.Combine(dataDirectory, gameId + ".json");
+            if (File.Exists(gameDataPath))
+            {
+                JObject gameData = JObject.Parse(File.ReadAllText(gameDataPath));
+                despawnDistance = gameData.Value<int?>("despawnDistance") ?? despawnDistance;
+                if (gameData["storyScripts"] is JArray scripts)
+                {
+                    foreach (JToken script in scripts)
+                    {
+                        storyScripts.Add(script.Value<string>() ?? string.Empty);
+                    }
+                }
+            }
+
+            _bridge.SetStoryScripts(storyScripts);
+            _bridge.SetDespawnDistance(despawnDistance);
             _debugModelKey = modelKey;
             foreach (FactionDefinition faction in data.Factions.Factions)
             {

@@ -1,5 +1,6 @@
 /*
  * Vendetta's copy of the VISE plugin SDK header (VISE 0.6.0, ABI 1.7).
+ * VISE project: https://github.com/letilav0/VISE
  *
  * Vendetta is distributed under GPL-3.0-only. The VISE SDK header is distributed
  * under the MIT License, which is compatible with GPL-3.0:

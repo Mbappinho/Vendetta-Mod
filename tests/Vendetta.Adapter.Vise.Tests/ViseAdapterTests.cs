@@ -105,4 +105,42 @@ public sealed class ViseAdapterTests
         Assert.Null(ViseGameBridge.DateMinutesFrom1900(1899, 0, 1));
         Assert.Null(ViseGameBridge.DateMinutesFrom1900(0, 0, 1));
     }
+
+    [Theory]
+    [InlineData("EF4199F8", 0xEF4199F8u)]
+    [InlineData("ef4199f8", 0xEF4199F8u)]
+    [InlineData(" 0xEF4199F8 ", 0xEF4199F8u)]
+    [InlineData("1", 1u)]
+    public void ParseScriptHash_ReadsHexHashes(string text, uint expected)
+    {
+        Assert.Equal(expected, ViseGameBridge.ParseScriptHash(text));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0x")]
+    [InlineData("EF4199F80")]
+    [InlineData("not-hex")]
+    [InlineData("EF 4199F8")]
+    public void ParseScriptHash_RejectsMalformedHashes(string text)
+    {
+        Assert.Equal(0u, ViseGameBridge.ParseScriptHash(text));
+    }
+
+    [Fact]
+    public void ParseScriptHash_RejectsNull()
+    {
+        Assert.Equal(0u, ViseGameBridge.ParseScriptHash(null));
+    }
+
+    [Fact]
+    public void DeferredDespawn_WaitsForDeadOrFarOffscreenPed()
+    {
+        Assert.True(ViseGameBridge.CanDeleteDeferred(false, true, 1f, 80f));
+        Assert.True(ViseGameBridge.CanDeleteDeferred(false, false, 1f, 80f));
+        Assert.False(ViseGameBridge.CanDeleteDeferred(true, true, 200f, 80f));
+        Assert.False(ViseGameBridge.CanDeleteDeferred(true, false, 79.9f, 80f));
+        Assert.True(ViseGameBridge.CanDeleteDeferred(true, false, 80f, 80f));
+        Assert.True(ViseGameBridge.CanDeleteDeferred(true, false, 120f, 80f));
+    }
 }

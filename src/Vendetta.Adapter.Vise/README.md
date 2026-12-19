@@ -13,7 +13,7 @@ what this slice covers.
   `ViseGameBridge.cs` (`IGameBridge` implementation), `ViseNative.cs` (VISE native invocation) and
   `ViseMemory.cs` (safe self-process read for the nearby-ped array).
 - `src/Vendetta.Loader/vise.h` - copy of the VISE plugin SDK header (VISE 0.6.0, ABI 1.7; MIT
-  licence notice in the header).
+  licence notice in the header). VISE project: https://github.com/letilav0/VISE
 - `tests/Vendetta.Adapter.Vise.Tests/` - offline unit tests for the adapter's pure helpers.
 
 ## Install layout
@@ -33,7 +33,8 @@ plugins/Vendetta/
 ```
 
 `adapter.json` is optional: `balancePreset` (default `normal`), `spawnModel`, `gameId`,
-`testSpawnAfterSeconds` (debug spawn only).
+`testSpawnAfterSeconds` (debug spawn only). `gta6.json` supplies `storyScripts` (JOAAT32 hashes as
+hex, e.g. `EF4199F8`) and `despawnDistance` (metres, default 80).
 
 ## Build and test
 
@@ -62,15 +63,26 @@ unresolved and the feature using it is skipped (no guessed hash fallback from an
 - Only the police weapon collection is verified on 1.0.2.1. Police factions get it; other factions
   keep the game's default loadout and log that no verified collection is mapped (their
   `WeaponCategories` are not silently replaced with police weapons).
-- `Despawn(..., onlyWhenOffscreen: true)` waits until the ped is offscreen or dead; bodies and
-  immediate despawns delete at once.
+- Story content: while the gate is closed, or `SCRIPT::GET_NAME_OF_SCRIPT_WITH_THIS_ID` reports one
+  of the configured `storyScripts` running on an active script thread, the adapter treats story
+  content as active. Mission entities (`ENTITY::IS_ENTITY_A_MISSION_ENTITY`) are excluded from
+  ambient ped scans only while that flag is set, because open-world activity peds also carry the
+  mission flag. `IsStoryEntity` reflects that check.
+- `Despawn(..., onlyWhenOffscreen: true)` defers until the ped is dead, or both offscreen
+  (`ENTITY::IS_ENTITY_ON_SCREEN`) and at least `despawnDistance` metres from the player; immediate
+  despawns delete at once.
 - Clock day comes from the game date (minutes since 1900-01-01 divided by `gameMinutesPerSimDay`),
   falling back to session minutes when the game date is implausible. Wanted level, player death,
   tracked-ped deaths and fight ends (`CombatResolved`) are emitted to the core.
 - Fights cover the mod's own peds and nearby ambient peds read through `GET_PED_NEARBY_PEDS`
-  (unknown ambient factions are not mapped, so only recognised factions can feed Genesis). Flee
-  orders are not implemented (`BehaviorKind.Flee` leaves the ped passive in game and reports it as
-  fled in a resolved fight); no vehicle, zone, story/character/mask detection beyond the gate,
-  recording, replay, automatic in-game test, subtitles via native, or status key yet.
+  (unknown ambient factions are not mapped, so only recognised factions can feed Genesis).
+  `GET_PED_NEARBY_PEDS` output is a game-owned temporary array (see `ViseMemory.cs`); the adapter
+  copies handles immediately and never allocates or frees it. When a fight resolves, surviving
+  participants have their last-damage relation cleared (`CLEAR_ENTITY_LAST_DAMAGE_ENTITY`) and are
+  ignored until `HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY` no longer reports the player, so a stale damage
+  flag cannot restart the same fight. Flee orders are not implemented (`BehaviorKind.Flee` leaves the
+  ped passive in game and reports it as fled in a resolved fight); no vehicle, zone,
+  character/mask detection beyond the gate, recording, replay, automatic in-game test, subtitles via
+  native, or status key yet.
 - `Notify`, `Subtitle` and `ShowIntroCard` use `VISE::_SHOW_HINT` when the host resolves it and
   otherwise fall back to the log.

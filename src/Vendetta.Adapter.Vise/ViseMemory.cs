@@ -29,6 +29,16 @@ internal readonly struct HandleKey : IEquatable<HandleKey>
 /// Reads the RAGE 9 managed scrArray behind a native output buffer. The VISE ABI has no generic
 /// memory accessor, so this reads the adapter's own process through kernel32!ReadProcessMemory,
 /// which fails cleanly on an unmapped address instead of faulting the game.
+/// <para>
+/// Layout (verified against the GTA VI 1.0.2.1 native profile and VISE-menu's MIT-licensed
+/// <c>scan_managed_entity_array</c>, credited to ACDevkit/Kerosene): header words q[0..4] with the
+/// element count in q[2], elements starting at +0x28, 16 bytes (lo, hi) per entity handle.
+/// </para>
+/// <para>
+/// Ownership and lifetime: the pointer written by <c>GET_PED_NEARBY_PEDS</c> refers to a temporary
+/// array owned by the game/script VM. The adapter only borrows it during the call, copies the
+/// handles immediately and never allocates, frees or retains it after <see cref="TryReadEntityArray"/>.
+/// </para>
 /// </summary>
 internal static unsafe class ViseMemory
 {
