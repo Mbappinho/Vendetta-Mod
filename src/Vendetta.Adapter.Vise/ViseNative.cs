@@ -45,18 +45,37 @@ internal unsafe struct ViseHostApi
     public nint ResolveNativeName;
 }
 
+/// <summary>The loader's own callbacks, passed to managed Start. Minimum size 16.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ViseLoaderApi
+{
+    public uint Size;
+    public nint InvokeNative;
+}
+
 /// <summary>Thin wrappers over the VISE host C ABI.</summary>
 internal sealed unsafe class ViseNative
 {
+    private const uint LoaderApiMinSize = 16;
     private readonly ViseHostApi* _host;
+    private readonly nint _loaderInvokeNative;
     private readonly Dictionary<string, ulong> _cache = new Dictionary<string, ulong>(StringComparer.Ordinal);
 
-    public ViseNative(IntPtr hostPointer)
+    public ViseNative(IntPtr hostPointer, IntPtr loaderApiPointer)
     {
         _host = (ViseHostApi*)hostPointer;
         if (_host == null || _host->Size < 88 || _host->AbiMajor != 1 || _host->Log == 0 || _host->InvokeNative == 0)
         {
             throw new InvalidOperationException("Unsupported VISE host ABI.");
+        }
+
+        if (loaderApiPointer != IntPtr.Zero)
+        {
+            var loader = (ViseLoaderApi*)loaderApiPointer;
+            if (loader->Size >= LoaderApiMinSize && loader->InvokeNative != 0)
+            {
+                _loaderInvokeNative = loader->InvokeNative;
+            }
         }
     }
 
@@ -114,7 +133,19 @@ internal sealed unsafe class ViseNative
 
     public bool Invoke(ulong hash, ViseNativeCtx* ctx)
     {
-        if (hash == 0 || _host == null || _host->InvokeNative == 0)
+        if (hash == 0 || _host == null)
+        {
+            return false;
+        }
+
+        // With the loader's API the call is queued to the VISE tick callback running on
+        // the game's script thread; direct host calls remain the fallback for tests/old loaders.
+        if (_loaderInvokeNative != 0)
+        {
+            return ((delegate* unmanaged[Cdecl]<ulong, ViseNativeCtx*, int>)_loaderInvokeNative)(hash, ctx) == 0;
+        }
+
+        if (_host->InvokeNative == 0)
         {
             return false;
         }

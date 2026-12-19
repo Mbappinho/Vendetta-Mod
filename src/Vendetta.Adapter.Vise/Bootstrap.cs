@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Newtonsoft.Json.Linq;
+using Vendetta.Adapter.Gta6;
 using Vendetta.Core.Bridge;
 using Vendetta.Core.Data;
 using Vendetta.Core.Engine;
@@ -24,6 +25,7 @@ public static unsafe class Bootstrap
     private static double _accum;
     private static long _lastErrorLogMs;
     private static bool _started;
+    private static bool _announcedReady;
     private static double _debugSpawnAfterSeconds;
     private static bool _debugSpawned;
     private static Vec3 _debugSpawnBase;
@@ -32,7 +34,7 @@ public static unsafe class Bootstrap
     private static List<string> _debugWeapons = new List<string> { "pistol" };
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    public static int Start(IntPtr hostPointer, IntPtr pluginDirectoryUtf16)
+    public static int Start(IntPtr hostPointer, IntPtr pluginDirectoryUtf16, IntPtr loaderApiPointer)
     {
         try
         {
@@ -43,7 +45,7 @@ public static unsafe class Bootstrap
 
             string pluginDirectory = Marshal.PtrToStringUni(pluginDirectoryUtf16) ?? string.Empty;
             _managedDirectory = ResolveManagedDirectory(pluginDirectory);
-            _native = new ViseNative(hostPointer);
+            _native = new ViseNative(hostPointer, loaderApiPointer);
             _native.Log(2, "Vendetta: starting adapter; dir=" + _managedDirectory);
 
             string dataDirectory = Path.Combine(_managedDirectory, "data");
@@ -69,12 +71,14 @@ public static unsafe class Bootstrap
             _bridge.SetClockDayLength(balance.GameMinutesPerSimDay);
 
             int despawnDistance = 80;
+            string savesFolder = string.Empty;
             var storyScripts = new List<string>();
             string gameDataPath = Path.Combine(dataDirectory, gameId + ".json");
             if (File.Exists(gameDataPath))
             {
                 JObject gameData = JObject.Parse(File.ReadAllText(gameDataPath));
                 despawnDistance = gameData.Value<int?>("despawnDistance") ?? despawnDistance;
+                savesFolder = gameData.Value<string>("savesFolder") ?? savesFolder;
                 if (gameData["storyScripts"] is JArray scripts)
                 {
                     foreach (JToken script in scripts)
@@ -97,13 +101,20 @@ public static unsafe class Bootstrap
                 }
             }
 
+            var saves = new SaveSlotWatcher(savesFolder);
+            saves.Poll();
+            string initialSlot = saves.NewestSlot ?? SaveStore.DefaultSlot;
+            _bridge.SetSaveWatcher(saves, initialSlot);
+
             string saveDirectory = Path.Combine(_managedDirectory, "saves");
             Directory.CreateDirectory(saveDirectory);
             var store = new SaveStore(saveDirectory);
             _host = new VendettaHost(data, balance, store, gameId);
 
-            _native.Log(2, "Vendetta: data loaded (preset=" + preset + ", model=" + modelKey + "); starting session");
-            _host.Start(_bridge, "default");
+            _native.Log(2, "Vendetta: data loaded (preset=" + preset + ", model=" + modelKey + "); starting session in slot " + initialSlot
+                + (saves.Enabled ? " (game saves watched in " + savesFolder + ")" : " (game saves not watched; savesFolder empty)"));
+            _host.Start(_bridge, initialSlot);
+            _announcedReady = false;
             _accum = 0;
             _debugSpawnAfterSeconds = debugSpawnAfterSeconds;
             _debugSpawned = false;
@@ -157,6 +168,7 @@ public static unsafe class Bootstrap
             double step = _accum;
             _accum = 0;
             _bridge.Poll(step);
+            AnnounceReadyOnce();
             TryDebugSpawn();
             _host.Update(_bridge);
 
@@ -208,6 +220,18 @@ public static unsafe class Bootstrap
         {
             _native?.Log(4, "Vendetta: shutdown error: " + ex);
         }
+    }
+
+    private static void AnnounceReadyOnce()
+    {
+        if (_announcedReady || _bridge == null || _host == null || !_bridge.IsGameplayActive)
+        {
+            return;
+        }
+
+        _announcedReady = true;
+        int rivals = _host.Engine?.Registry.LivingCount ?? 0;
+        _bridge.Notify(Texts.Ready(_host.SlotKey, rivals));
     }
 
     private static void TryDebugSpawn()

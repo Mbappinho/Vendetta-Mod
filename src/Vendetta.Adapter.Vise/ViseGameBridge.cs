@@ -5,9 +5,11 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using Vendetta.Adapter.Gta6;
 using Vendetta.Core.Bridge;
 using Vendetta.Core.Data;
 using Vendetta.Core.Model;
+using Vendetta.Core.Persistence;
 
 namespace Vendetta.Adapter.Vise;
 
@@ -17,6 +19,9 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private const long FightAllDoneMilliseconds = 2000;
     private const long ScanIntervalMilliseconds = 250;
     private const int MaxSpawnEscorts = 7;
+    private const long RespawnGraceMilliseconds = 90000;
+    private const long SavePollMilliseconds = 2000;
+    internal const float LoadJumpDistance = 300f;
 
     private readonly ViseNative _api;
     private readonly GameData _data;
@@ -135,6 +140,17 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
     private readonly HashSet<uint> _storyScripts = new HashSet<uint>();
     private readonly HashSet<HandleKey> _resolvedHandles = new HashSet<HandleKey>();
     private bool _storyContentActive;
+    private SaveSlotWatcher? _savesWatcher;
+    private string _slotKey = SaveStore.DefaultSlot;
+    private long _lastSavePollMs = -1;
+    private string? _lastSaveError;
+    private bool _loadWatchArmed;
+    private bool _resumeCheckPending;
+    private bool _lastSafeValid;
+    private Vec3 _lastSafePos;
+    private int _lastSafeClock;
+    private bool _lastSafeClockValid;
+    private long _lastDeathMs = -1000000L;
     private float _despawnDistance = 80f;
     private long _lastStoryScanMs = -1;
     private bool _loggedStoryNoMissionNative;
@@ -181,10 +197,10 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         _hSetAlpha = _api.Resolve("ENTITY::SET_ENTITY_ALPHA");
         _hPlaceOnGround = _api.Resolve("ENTITY::PLACE_ENTITY_ON_GROUND_PROPERLY");
         _hPlayerPlaying = _api.Resolve("PLAYER::IS_PLAYER_PLAYING");
-        _hScreenFadedIn = _api.Resolve("CAM::IS_SCREEN_FADED_IN");
-        _hCinematicCam = _api.Resolve("CAM::IS_CINEMATIC_CAM_RENDERING");
-        _hInterpToScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_TO_SCRIPT_CAMS");
-        _hInterpFromScriptCam = _api.Resolve("CAM::IS_INTERPOLATING_FROM_SCRIPT_CAMS");
+        _hScreenFadedIn = _api.Resolve("CAMERA::IS_SCREEN_FADED_IN");
+        _hCinematicCam = _api.Resolve("CAMERA::IS_CINEMATIC_CAM_RENDERING");
+        _hInterpToScriptCam = _api.Resolve("CAMERA::IS_INTERPOLATING_TO_SCRIPT_CAMS");
+        _hInterpFromScriptCam = _api.Resolve("CAMERA::IS_INTERPOLATING_FROM_SCRIPT_CAMS");
         _hControlPressed = _api.Resolve("PAD::IS_CONTROL_PRESSED");
         _hDeletePed = _api.Resolve("PED::DELETE_PED");
         _hGetWanted = _api.Resolve("PLAYER::GET_PLAYER_WANTED_LEVEL");
@@ -295,6 +311,17 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         }
 
         _despawnDistance = metres;
+    }
+
+    public void SetSaveWatcher(SaveSlotWatcher? watcher, string initialSlot)
+    {
+        _savesWatcher = watcher;
+        _slotKey = string.IsNullOrEmpty(initialSlot) ? SaveStore.DefaultSlot : initialSlot;
+    }
+
+    internal static bool IsLoadJump(bool respawn, bool moved, bool clockBack)
+    {
+        return !respawn && (moved || clockBack);
     }
 
     /// <summary>Parses a story script hash written as 8 hex digits in gta6.json (JOAAT32).</summary>
@@ -714,6 +741,8 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         long nowMs = _mono.ElapsedMilliseconds;
         UpdateStoryStatus(nowMs);
         UpdateClock();
+        FinishResumeAndRememberSafe(nowMs);
+        PollSaveSlots(nowMs);
         PollSpawns(nowMs);
         PollResolvedPeds(nowMs);
         PollCombat(nowMs);
@@ -790,6 +819,12 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             _controlSeen = false;
             _loggedAwaitingControl = false;
             _gameplayActive = false;
+            if (reason == "not playing" && _lastSafeValid)
+            {
+                _loadWatchArmed = true;
+            }
+
+            _lastSafeValid = false;
             _playerValid = false;
             _playerAlive = false;
             _storyContentActive = true;
@@ -843,8 +878,81 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             return false;
         }
 
+        if (_loadWatchArmed)
+        {
+            _loadWatchArmed = false;
+            _resumeCheckPending = true;
+        }
+
         _gameplayActive = true;
         return true;
+    }
+
+    private void FinishResumeAndRememberSafe(long nowMs)
+    {
+        if (_resumeCheckPending)
+        {
+            _resumeCheckPending = false;
+            bool respawn = nowMs - _lastDeathMs < RespawnGraceMilliseconds;
+            bool moved = FlatDistance(_playerPos, _lastSafePos) >= LoadJumpDistance;
+            int clockNow = ClockKey();
+            bool clockBack = _lastSafeClockValid && _clockYear >= 1900 && clockNow < _lastSafeClock;
+            if (IsLoadJump(respawn, moved, clockBack))
+            {
+                _savesWatcher?.Poll();
+                string slot = _savesWatcher?.NewestSlot ?? _slotKey;
+                _slotKey = slot;
+                Log(LogLevel.Info, "Vendetta: game load seen (" + (moved ? "moved" : "clock went back") + "): slot " + slot + " assumed");
+                _events.Add(new GameLoaded { SlotKey = slot });
+            }
+        }
+
+        _lastSafePos = _playerPos;
+        _lastSafeClock = ClockKey();
+        _lastSafeClockValid = _clockYear >= 1900;
+        _lastSafeValid = true;
+    }
+
+    private int ClockKey()
+    {
+        if (_clockYear < 1900)
+        {
+            return 0;
+        }
+
+        int minuteOfDay = Math.Max(0, Math.Min(1439, (_clockHours * 60) + _clockMinutes));
+        long key = (((((long)_clockYear * 13) + _clockMonth) * 32) + _clockDay) * 1440L + minuteOfDay;
+        return key > int.MaxValue ? int.MaxValue : (int)key;
+    }
+
+    private void PollSaveSlots(long nowMs)
+    {
+        if (_savesWatcher == null || !_savesWatcher.Enabled)
+        {
+            return;
+        }
+
+        if (_lastSavePollMs >= 0 && nowMs - _lastSavePollMs < SavePollMilliseconds)
+        {
+            return;
+        }
+
+        _lastSavePollMs = nowMs;
+        foreach (string slot in _savesWatcher.Poll())
+        {
+            Log(LogLevel.Info, "Vendetta: the game saved slot " + slot);
+            _events.Add(new GameSaved { SlotKey = slot });
+        }
+
+        string? error = _savesWatcher.LastError;
+        if (error != _lastSaveError)
+        {
+            _lastSaveError = error;
+            if (error != null)
+            {
+                Log(LogLevel.Warning, "Vendetta: saves folder unreadable: " + error);
+            }
+        }
     }
 
     /// <summary>
@@ -1023,6 +1131,7 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         if (wasAlive && dead && hadPlayer && !_playerDeadReported)
         {
             _playerDeadReported = true;
+            _lastDeathMs = _mono.ElapsedMilliseconds;
             _events.Add(new PlayerDied { Responsible = PedHandle.None, At = Now });
             if (_inFight)
             {
@@ -1890,7 +1999,9 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
         // on a stale damage flag. Wait until the game clears HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY.
         if (_resolvedHandles.Contains(handle))
         {
-            if (damagedByPlayer)
+            // A survivor re-enters the fight at once if the game says he is fighting the player again;
+            // otherwise he is ignored until the stale damage relation clears.
+            if (damagedByPlayer && !inCombat)
             {
                 return;
             }
@@ -1917,9 +2028,10 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             }
 
             var handle = new HandleKey(rec.HandleLo, rec.HandleHi);
+            bool inCombat = rec.Alive && IsPedInCombat(rec.HandleLo, rec.HandleHi);
             if (_resolvedHandles.Contains(handle))
             {
-                if (InvokeDamagedBy(rec.HandleLo, rec.HandleHi))
+                if (!inCombat && InvokeDamagedBy(rec.HandleLo, rec.HandleHi))
                 {
                     continue;
                 }
@@ -1930,8 +2042,6 @@ internal sealed unsafe class ViseGameBridge : IGameBridge
             bool healthDrop = rec.FightHealthInitialized && rec.HealthRatio < rec.PreviousFightHealth - 0.01f;
             rec.FightHealthInitialized = true;
             rec.PreviousFightHealth = rec.HealthRatio;
-
-            bool inCombat = rec.Alive && IsPedInCombat(rec.HandleLo, rec.HandleHi);
             bool fleeing = rec.Behavior == BehaviorKind.Flee;
             ObserveFighter(rec.Value, true, rec.Alive, rec.HealthRatio, rec.Position, fleeing, inCombat, false, healthDrop, nowMs);
         }

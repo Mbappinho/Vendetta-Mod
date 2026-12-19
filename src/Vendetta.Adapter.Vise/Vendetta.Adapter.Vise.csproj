@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Vendetta.Core\Vendetta.Core.csproj" />
+    <ProjectReference Include="..\Vendetta.Adapter.Gta6\Vendetta.Adapter.Gta6.csproj" />
   </ItemGroup>
 
   <ItemGroup>

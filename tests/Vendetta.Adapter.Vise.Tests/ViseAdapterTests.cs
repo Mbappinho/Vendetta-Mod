@@ -143,4 +143,20 @@ public sealed class ViseAdapterTests
         Assert.True(ViseGameBridge.CanDeleteDeferred(true, false, 80f, 80f));
         Assert.True(ViseGameBridge.CanDeleteDeferred(true, false, 120f, 80f));
     }
+    [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, true, true, false)]
+    public void IsLoadJump_IgnoresFastRespawnAndNeedsMovementOrClockBack(bool respawn, bool moved, bool clockBack, bool expected)
+    {
+        Assert.Equal(expected, ViseGameBridge.IsLoadJump(respawn, moved, clockBack));
+    }
+
+    [Fact]
+    public void LoaderApi_MatchesNativeStructSize()
+    {
+        Assert.Equal(16, System.Runtime.InteropServices.Marshal.SizeOf<ViseLoaderApi>());
+    }
+
 }

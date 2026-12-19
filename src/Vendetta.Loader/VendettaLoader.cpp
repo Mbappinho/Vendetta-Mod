@@ -2,11 +2,16 @@
 
 #include <windows.h>
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -38,9 +43,23 @@ using load_assembly_and_get_function_pointer_fn = int (VISE_CALL *)(
     void *reserved,
     void **delegate);
 
-using managed_start_fn = int (VISE_CALL *)(const void *host, const wchar_t *plugin_directory);
+// The managed adapter runs its tick on its own thread. Every native call it makes is
+// queued here and executed by the VISE tick callback on the game's script thread.
+struct vendetta_loader_api_v1 {
+    uint32_t size;
+    int (VISE_CALL *invoke_native)(uint64_t hash, void *native_ctx);
+};
+
+using managed_start_fn = int (VISE_CALL *)(const void *host, const wchar_t *plugin_directory, const void *loader_api);
 using managed_tick_fn = void (VISE_CALL *)(double dt_seconds);
 using managed_shutdown_fn = void (VISE_CALL *)();
+
+struct pending_call {
+    uint64_t hash;
+    vise_native_ctx_v1 *native_ctx;
+    bool done;
+    int result;
+};
 
 constexpr int HostFxrDelegateLoadAssemblyAndGetFunctionPointer = 5;
 const wchar_t *const UnmanagedCallersOnlyMethod = reinterpret_cast<const wchar_t *>(static_cast<intptr_t>(-1));
@@ -54,6 +73,23 @@ hostfxr_close_fn g_hostfxr_close = nullptr;
 managed_start_fn g_start = nullptr;
 managed_tick_fn g_tick = nullptr;
 managed_shutdown_fn g_shutdown = nullptr;
+
+std::mutex g_call_mutex;
+std::condition_variable g_call_cv;
+std::deque<pending_call *> g_call_queue;
+bool g_pump_active = false;
+
+bool g_start_requested = false;
+bool g_start_done = false;
+int g_start_result = 1;
+bool g_tick_requested = false;
+bool g_tick_done = false;
+double g_tick_dt = 0.0;
+bool g_shutdown_requested = false;
+bool g_shutdown_done = false;
+bool g_worker_exit = false;
+std::thread g_worker;
+std::wstring g_managed_dir;
 
 void log_line(vise_log_level_t level, const std::string &message)
 {
@@ -99,11 +135,149 @@ std::wstring module_directory()
     return value.substr(0, slash);
 }
 
+int VISE_CALL loader_invoke_native(uint64_t hash, void *native_ctx)
+{
+    pending_call call{hash, static_cast<vise_native_ctx_v1 *>(native_ctx), false, -1};
+    std::unique_lock<std::mutex> lock(g_call_mutex);
+    if (!g_pump_active || g_host == nullptr || g_host->invoke_native == nullptr)
+    {
+        return -1;
+    }
+
+    g_call_queue.push_back(&call);
+    g_call_cv.notify_all();
+    g_call_cv.wait(lock, [&call] { return call.done; });
+    return call.result;
+}
+
+vendetta_loader_api_v1 g_loader_api{static_cast<uint32_t>(sizeof(vendetta_loader_api_v1)), &loader_invoke_native};
+
+// Called on the VISE script thread. While the worker runs one managed phase, this thread
+// serves the native calls the worker queues, so every native still runs in VISE's tick.
+void pump_until_done(bool *done_flag)
+{
+    std::unique_lock<std::mutex> lock(g_call_mutex);
+    while (!*done_flag)
+    {
+        g_call_cv.wait(lock, [done_flag] { return *done_flag || !g_call_queue.empty(); });
+        if (g_call_queue.empty())
+        {
+            continue;
+        }
+
+        pending_call *call = g_call_queue.front();
+        g_call_queue.pop_front();
+        lock.unlock();
+
+        int rc = -1;
+        if (g_host != nullptr && g_host->invoke_native != nullptr)
+        {
+            rc = g_host->invoke_native(g_host->ctx, call->hash, call->native_ctx);
+        }
+
+        {
+            std::lock_guard<std::mutex> done_lock(g_call_mutex);
+            call->result = rc;
+            call->done = true;
+        }
+        g_call_cv.notify_all();
+        lock.lock();
+    }
+
+    g_pump_active = false;
+}
+
+void worker_main()
+{
+    SetThreadDescription(GetCurrentThread(), L"Vendetta.Core");
+    for (;;)
+    {
+        std::unique_lock<std::mutex> lock(g_call_mutex);
+        g_call_cv.wait(lock, [] {
+            return g_start_requested || g_tick_requested || g_shutdown_requested || g_worker_exit;
+        });
+        if (g_start_requested)
+        {
+            g_start_requested = false;
+            lock.unlock();
+            int rc = g_start != nullptr ? g_start(g_host, g_managed_dir.c_str(), &g_loader_api) : 1;
+            lock.lock();
+            g_start_result = rc;
+            g_start_done = true;
+            g_call_cv.notify_all();
+            continue;
+        }
+
+        if (g_tick_requested)
+        {
+            g_tick_requested = false;
+            double dt = g_tick_dt;
+            lock.unlock();
+            if (g_tick != nullptr)
+            {
+                g_tick(dt);
+            }
+
+            lock.lock();
+            g_tick_done = true;
+            g_call_cv.notify_all();
+            continue;
+        }
+
+        if (g_shutdown_requested)
+        {
+            g_shutdown_requested = false;
+            lock.unlock();
+            if (g_shutdown != nullptr)
+            {
+                g_shutdown();
+            }
+
+            lock.lock();
+            g_shutdown_done = true;
+            g_call_cv.notify_all();
+            continue;
+        }
+
+        if (g_worker_exit)
+        {
+            break;
+        }
+    }
+}
+
 void VISE_CALL on_tick(void * /*user*/, double dt_seconds)
 {
-    if (g_tick != nullptr)
+    if (g_tick == nullptr)
     {
-        g_tick(dt_seconds);
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_call_mutex);
+        if (g_tick_done == false && g_tick_requested)
+        {
+            return;
+        }
+
+        if (g_worker_exit || g_shutdown_requested || g_shutdown_done)
+        {
+            return;
+        }
+
+        g_tick_dt = dt_seconds;
+        g_tick_done = false;
+        g_tick_requested = true;
+        g_pump_active = true;
+    }
+    g_call_cv.notify_all();
+
+    auto started = std::chrono::steady_clock::now();
+    pump_until_done(&g_tick_done);
+    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    if (elapsed_ms >= 500)
+    {
+        log_linef(VISE_LOG_WARN, "Vendetta: managed tick took %lld ms (worker thread; native calls on script thread)", static_cast<long long>(elapsed_ms));
     }
 }
 
@@ -216,10 +390,39 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *host, vise_plugin_info_v1 *info)
         return VISE_ERR_UNAVAILABLE;
     }
 
-    int start_result = g_start(host, managed_dir.c_str());
-    if (start_result != 0)
+    g_managed_dir = managed_dir;
+    try
     {
-        log_linef(VISE_LOG_ERROR, "Vendetta: managed Start failed code=%d", start_result);
+        g_worker = std::thread(worker_main);
+    }
+    catch (...)
+    {
+        log_line(VISE_LOG_ERROR, "Vendetta: could not start the managed worker thread");
+        return VISE_ERR_UNAVAILABLE;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_call_mutex);
+        g_start_done = false;
+        g_start_requested = true;
+        g_pump_active = true;
+    }
+    g_call_cv.notify_all();
+    pump_until_done(&g_start_done);
+
+    if (g_start_result != 0)
+    {
+        log_linef(VISE_LOG_ERROR, "Vendetta: managed Start failed code=%d", g_start_result);
+        {
+            std::lock_guard<std::mutex> lock(g_call_mutex);
+            g_worker_exit = true;
+        }
+        g_call_cv.notify_all();
+        if (g_worker.joinable())
+        {
+            g_worker.join();
+        }
+
         return VISE_ERR_INTERNAL;
     }
 
@@ -227,6 +430,28 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *host, vise_plugin_info_v1 *info)
     if (status != VISE_OK)
     {
         log_linef(VISE_LOG_ERROR, "Vendetta: register_tick failed status=%d", static_cast<int>(status));
+        if (g_tick != nullptr && g_worker.joinable())
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_call_mutex);
+                g_shutdown_done = false;
+                g_shutdown_requested = true;
+                g_pump_active = true;
+            }
+            g_call_cv.notify_all();
+            pump_until_done(&g_shutdown_done);
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(g_call_mutex);
+            g_worker_exit = true;
+        }
+        g_call_cv.notify_all();
+        if (g_worker.joinable())
+        {
+            g_worker.join();
+        }
+
         return status;
     }
 
@@ -243,10 +468,22 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1 *host)
         g_tick_registered = false;
     }
 
-    if (g_shutdown != nullptr)
+    if (g_worker.joinable() && (g_shutdown != nullptr || g_worker_exit == false))
     {
-        g_shutdown();
-        g_shutdown = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(g_call_mutex);
+            g_shutdown_done = false;
+            g_shutdown_requested = true;
+            g_pump_active = true;
+        }
+        g_call_cv.notify_all();
+        pump_until_done(&g_shutdown_done);
+        {
+            std::lock_guard<std::mutex> lock(g_call_mutex);
+            g_worker_exit = true;
+        }
+        g_call_cv.notify_all();
+        g_worker.join();
     }
 
     if (g_hostfxr_close != nullptr && g_hostfxr_handle != nullptr)
