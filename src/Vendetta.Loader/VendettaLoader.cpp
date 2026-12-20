@@ -189,7 +189,17 @@ void pump_until_done(bool *done_flag)
 
 void worker_main()
 {
-    SetThreadDescription(GetCurrentThread(), L"Vendetta.Core");
+    // Looked up at run time: SetThreadDescription exists from Windows 10 1607 but is not declared by every MinGW-w64.
+    using set_thread_description_fn = HRESULT(WINAPI *)(HANDLE, PCWSTR);
+    if (HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll"))
+    {
+        auto set_description = reinterpret_cast<set_thread_description_fn>(
+            reinterpret_cast<void *>(GetProcAddress(kernel32, "SetThreadDescription")));
+        if (set_description != nullptr)
+        {
+            set_description(GetCurrentThread(), L"Vendetta.Core");
+        }
+    }
     for (;;)
     {
         std::unique_lock<std::mutex> lock(g_call_mutex);
