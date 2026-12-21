@@ -27,6 +27,7 @@ public sealed class VendettaEngine
     private bool _partialTickBusted;
     private EncounterReport? _encounterAtDown;
     private EncounterReport? _lastReport;
+    private bool _loadRequested;
 
     public VendettaEngine(GameData data, BalanceSettings balance, WorldState state)
     {
@@ -115,6 +116,7 @@ public sealed class VendettaEngine
 
         GameClock now = bridge.Now;
         _lastReport = null;
+        _loadRequested = false;
         if (!_sessionStarted)
         {
             StartSession(now);
@@ -123,6 +125,11 @@ public sealed class VendettaEngine
         foreach (GameEvent e in bridge.DrainEvents())
         {
             Handle(bridge, e);
+            if (_loadRequested)
+            {
+                // Stop updating the old engine immediately so the new save's clock/state never mutates it.
+                return;
+            }
         }
 
         if (bridge.WantedLevel > 0)
@@ -135,7 +142,8 @@ public sealed class VendettaEngine
             RunPartialTick(now);
         }
 
-        if (now.Day > State.CurrentDay)
+        // Defer the daily tick while an encounter is live so a power struggle or retirement cannot affect the active rival.
+        if (now.Day > State.CurrentDay && Director.Current == null)
         {
             if (SimulationEnabled)
             {
@@ -193,6 +201,7 @@ public sealed class VendettaEngine
                     Func<PedHandle, PedInfo?> inspect = ped => Director.IsRivalPed(ped) ? null : bridge.Inspect(ped);
                     foreach (GenesisResult created in Genesis.OnCombatResolved(fight, inspect, bridge.IsStoryContentActive))
                     {
+                        Director.RememberRivalPed(created.SourcePed);
                         _outbox.Add(new RivalCreated(created) { At = fight.At });
                     }
                 }
@@ -252,6 +261,7 @@ public sealed class VendettaEngine
                 Report(Director.Abandon(bridge, AbandonReason.Shutdown, loaded.At), loaded.At);
                 StartSession(loaded.At);
                 _outbox.Add(new LoadRequested(loaded.SlotKey) { At = loaded.At });
+                _loadRequested = true;
                 break;
         }
     }

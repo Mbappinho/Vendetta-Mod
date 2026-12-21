@@ -45,6 +45,7 @@ public sealed class Gta6Runtime
     private uint _lastSequence;
     private long _lastSavePoll;
     private bool _loading;
+    private bool _storyBeforeLoading;
     private WorldSnapshot? _beforeLoading;
     private long _lastDownMs = long.MinValue / 2;
     private readonly BalanceSettings _balance;
@@ -86,6 +87,7 @@ public sealed class Gta6Runtime
         _vendetta = new VendettaHost(_data, balance, new SaveStore(saveDirectory), GameId, seed.HasValue ? () => seed.Value : (Func<ulong>?)null);
         _vendetta.Options.Language = Config.Language;
         _vendetta.Options.Taunts = Config.Taunts;
+        _vendetta.Options.PoliceRival = matcher.SpawnModels("law").Count > 0;
         _host.Log("data loaded: preset " + Config.Preset + ", " + _data.Factions.Factions.Count + " factions, "
             + _data.Taunts.Lines.Count + " taunts (" + Config.Language + "), "
             + (_saves.Enabled ? "game saves watched in " + Config.SavesFolder : "game saves not watched (savesFolder empty)")
@@ -120,7 +122,8 @@ public sealed class Gta6Runtime
             throw new ArgumentNullException(nameof(host));
         }
 
-        string modFolder = Path.GetDirectoryName(Path.GetFullPath(dataDirectory)) ?? dataDirectory;
+        string fullData = Path.GetFullPath(dataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string modFolder = Path.GetDirectoryName(fullData) ?? fullData;
         TraceRecorder? trace = null;
         try
         {
@@ -179,6 +182,7 @@ public sealed class Gta6Runtime
         }
 
         int errors = 0;
+        bool abortedByErrors = false;
         while (!host.ShouldStop)
         {
             try
@@ -193,6 +197,7 @@ public sealed class Gta6Runtime
                 if (errors >= MaxConsecutiveErrors)
                 {
                     host.Notify("Vendetta s'arrête après trop d'erreurs (voir shvi.log)", 8000);
+                    abortedByErrors = true;
                     break;
                 }
             }
@@ -201,27 +206,22 @@ public sealed class Gta6Runtime
         }
 
         runtime.Stop();
-        return 0;
+        return abortedByErrors ? -1 : 0;
     }
 
     /// <summary>One update: snapshot, saves, core, notifications, then the mod's peds.</summary>
     public void Tick()
     {
         WorldSnapshot? snapshot = _host.ReadSnapshot();
-        bool fresh = snapshot != null && (!_started || snapshot.Sequence != _lastSequence);
-        if (fresh)
-        {
-            _lastSequence = snapshot!.Sequence;
-            _bridge.Apply(snapshot);
-        }
-
         if (!_started)
         {
-            if (snapshot == null)
+            if (snapshot == null || snapshot.Has(PlayerFlags.Loading))
             {
                 return;
             }
 
+            _lastSequence = snapshot.Sequence;
+            _bridge.Apply(snapshot);
             _saves.Poll();
             _lastSavePoll = snapshot.RealMilliseconds;
             string slot = _fixedSlot ?? _saves.NewestSlot ?? SaveStore.DefaultSlot;
@@ -229,14 +229,24 @@ public sealed class Gta6Runtime
             _started = true;
             HostResult key = _host.Send(new HostCommand { Kind = CommandKind.SetStatusKey, I0 = (int)Config.StatusKeyCode }, 2000);
             _host.Log(key.Ok ? "status key: " + Config.StatusKey : "status key refused by the plugin (" + HostStatus.Describe(key.Status) + ")");
-            _loading = snapshot.Has(PlayerFlags.Loading);
+            _loading = false;
+            _storyBeforeLoading = _tracker.StoryActive;
+            _beforeLoading = snapshot;
             Present(_vendetta.DrainOutbox());
             int rivals = _vendetta.Engine?.Registry.LivingCount ?? 0;
-            _host.Log("clock: " + ClockReader.Describe(snapshot) + ", mod day " + _bridge.Now.Day);
-            _host.Log("ready: slot " + _vendetta.SlotKey + ", " + rivals + " rivals, day " + _bridge.Now.Day
+            int modDay = _bridge.Now.Day + _vendetta.DayOffset;
+            _host.Log("clock: " + ClockReader.Describe(snapshot) + ", mod day " + modDay);
+            _host.Log("ready: slot " + _vendetta.SlotKey + ", " + rivals + " rivals, day " + modDay
                 + (_saves.NewestSlot == null ? string.Empty : " (latest game save: " + _saves.NewestSlot + ")"));
             _readyPending = true;
             return;
+        }
+
+        bool fresh = snapshot != null && snapshot.Sequence != _lastSequence;
+        if (fresh)
+        {
+            _lastSequence = snapshot!.Sequence;
+            _bridge.Apply(snapshot);
         }
 
         if (fresh)
@@ -322,7 +332,9 @@ public sealed class Gta6Runtime
             {
                 bool respawn = s.RealMilliseconds - _lastDownMs < RespawnGraceMilliseconds;
                 bool moved = s.Player.DistanceTo(_beforeLoading.Player) >= LoadJumpDistance;
-                bool clockBack = Compare(s, _beforeLoading) < 0;
+                bool bothDated = s.Has(PlayerFlags.HasDate) && _beforeLoading.Has(PlayerFlags.HasDate);
+                // Ignore clock rewinds during missions/story content (mission abandon restores the checkpoint clock).
+                bool clockBack = !_storyBeforeLoading && bothDated && Compare(s, _beforeLoading) < 0;
                 if (!respawn && (moved || clockBack))
                 {
                     _saves.Poll();
@@ -334,6 +346,7 @@ public sealed class Gta6Runtime
 
             _loading = false;
             _beforeLoading = s;
+            _storyBeforeLoading = _tracker.StoryActive;
         }
     }
 
@@ -352,13 +365,14 @@ public sealed class Gta6Runtime
             return;
         }
 
+        int modDay = _bridge.Now.Day + _vendetta.DayOffset;
         int rivals = engine.Registry.LivingCount;
-        int ready = engine.Registry.Living.Count(r => r.Status == RivalStatus.Active && r.AvailableFromDay <= _bridge.Now.Day);
+        int ready = engine.Registry.Living.Count(r => r.Status == RivalStatus.Active && r.AvailableFromDay <= modDay);
         ActiveEncounter? current = engine.Director.Current;
         string encounter = current != null
             ? "rencontre en cours avec " + Name(current.RivalId)
             : "prochaine rencontre : " + Gate(engine.Director.LastDecision?.BlockedBy);
-        string text = "Vendetta : " + rivals + " rivaux (" + ready + " disponibles), jour " + _bridge.Now.Day + ", " + encounter
+        string text = "Vendetta : " + rivals + " rivaux (" + ready + " disponibles), jour " + modDay + ", " + encounter
             + (_tracker.StoryActive ? ", histoire en cours" : string.Empty) + (_tracker.Masked ? ", masqué" : string.Empty)
             + ", " + _tracker.Character;
         _host.Notify(text, 8000);
@@ -452,6 +466,10 @@ public sealed class Gta6Runtime
             else if (info.FactionId == null || _data.Faction(info.FactionId)?.Kind != RivalKind.Gang)
             {
                 why = "not from a gang";
+            }
+            else if (_bridge.IsKeptPed(p.Ped) || (_vendetta.Engine?.Director.IsRivalPed(p.Ped) == true))
+            {
+                why = "already a rival";
             }
             else if (p.Outcome == CombatOutcome.Dead)
             {

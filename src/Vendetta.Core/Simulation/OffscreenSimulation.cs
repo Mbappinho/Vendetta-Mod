@@ -54,7 +54,8 @@ public sealed class OffscreenSimulation
             return events;
         }
 
-        int first = Math.Max(State.CurrentDay + 1, day - _balance.MaxCatchUpDays + 1);
+        int maxCatchUp = Math.Max(1, _balance.MaxCatchUpDays);
+        int first = Math.Max(State.CurrentDay + 1, day - maxCatchUp + 1);
         for (int d = first; d <= day; d++)
         {
             events.AddRange(Tick(d));
@@ -240,8 +241,14 @@ public sealed class OffscreenSimulation
 
     private void PolicePromotions(FactionDefinition police, int day, List<NarrativeEvent> events)
     {
+        int promotions = 0;
         foreach (Rival cop in _registry.Living.Where(r => r.FactionId == police.Id).ToList())
         {
+            if (promotions >= _balance.MaxPromotionsPerFactionPerDay)
+            {
+                break;
+            }
+
             int target = 1;
             for (int rank = 2; rank <= police.Ranks.Count; rank++)
             {
@@ -251,9 +258,10 @@ public sealed class OffscreenSimulation
                 }
             }
 
-            if (target > cop.Rank && NarrativeBudgetLeft)
+            if (target > cop.Rank && NarrativeBudgetLeft && _registry.CountAtRank(police.Id, target) < police.RankAt(target).Slots)
             {
                 Promote(cop, target, day);
+                promotions++;
                 Record(events, new NarrativeEvent { Day = day, Kind = NarrativeKind.Promotion, FactionId = police.Id, RivalId = cop.Id, NewRank = target });
             }
         }

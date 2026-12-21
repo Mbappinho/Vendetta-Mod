@@ -239,7 +239,7 @@ public class OffscreenSimulationTests
                     Assert.True(f.Registry.CountAtRank(gang.Id, 3) <= 1);
                 }
 
-                Assert.DoesNotContain(f.State.Rivals, r => r.Status == RivalStatus.Dead && r.Status == RivalStatus.Active);
+                Assert.DoesNotContain(f.Registry.Living, r => r.Status == RivalStatus.Dead || r.Status == RivalStatus.Retired);
             }
         }
     }

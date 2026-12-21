@@ -109,15 +109,15 @@ public sealed class GenesisService
             }
 
             FactionDefinition faction = candidate.Faction;
-            double chance = candidate.Path == GenesisPath.PlayerKiller ? _balance.PlayerKillerChance : _balance.SurvivorChance;
-            chance *= CapacityMultiplier(faction);
-            if (chance <= 0.0 || !_rng[RngStream.Genesis].Chance(chance))
+            int? rank = ChooseRank(faction, candidate.Path);
+            if (!rank.HasValue)
             {
                 continue;
             }
 
-            int? rank = ChooseRank(faction, candidate.Path);
-            if (!rank.HasValue)
+            double chance = candidate.Path == GenesisPath.PlayerKiller ? _balance.PlayerKillerChance : _balance.SurvivorChance;
+            chance *= CapacityMultiplier(faction);
+            if (chance <= 0.0 || !_rng[RngStream.Genesis].Chance(chance))
             {
                 continue;
             }
@@ -139,7 +139,10 @@ public sealed class GenesisService
                 rival.AvailableFromDay = day + _rng[RngStream.Genesis].NextInt(_balance.WoundedDaysMin, _balance.WoundedDaysMax + 1);
             }
 
-            AddScar(rival, candidate.Participant.WorstDamage, day, target, _rng[RngStream.Genesis]);
+            if (candidate.Path == GenesisPath.WoundedSurvivor || candidate.Participant.HealthRatio < _balance.SurvivorHealthThreshold)
+            {
+                AddScar(rival, candidate.Participant.WorstDamage, day, target, _rng[RngStream.Genesis]);
+            }
             _registry.Add(rival);
             CountGenesis(day);
             created.Add(new GenesisResult(rival, candidate.Path, candidate.Participant.Ped));
@@ -257,12 +260,17 @@ public sealed class GenesisService
                 continue;
             }
 
+            if (participant.Outcome == CombatOutcome.Dead || !info.IsAlive)
+            {
+                continue;
+            }
+
             bool isKiller = fight.PlayerDied && !fight.Killer.IsNone && fight.Killer.Equals(participant.Ped);
             if (isKiller)
             {
                 killers.Add(new Candidate(participant, info, faction, GenesisPath.PlayerKiller));
             }
-            else if (participant.Outcome != CombatOutcome.Dead && participant.HealthRatio < _balance.SurvivorHealthThreshold)
+            else if (participant.HealthRatio < _balance.SurvivorHealthThreshold)
             {
                 survivors.Add(new Candidate(participant, info, faction, GenesisPath.WoundedSurvivor));
             }
@@ -282,11 +290,6 @@ public sealed class GenesisService
         if (_registry.HasFreeSlot(faction.Id, 1))
         {
             return 1;
-        }
-
-        if (path == GenesisPath.PlayerKiller && faction.Ranks.Count > 1 && _registry.HasFreeSlot(faction.Id, 2))
-        {
-            return 2;
         }
 
         return null;

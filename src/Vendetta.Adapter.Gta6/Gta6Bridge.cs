@@ -60,6 +60,25 @@ public sealed class Gta6Bridge : IGameBridge
     /// <summary>The ped kept for this rival, 0 if none.</summary>
     public long KeptPedOf(int rivalId) => _kept.TryGetValue(rivalId, out KeptPed? kept) ? kept.PedId : 0;
 
+    /// <summary>True when this ped is kept for any rival.</summary>
+    public bool IsKeptPed(PedHandle ped)
+    {
+        if (ped.IsNone)
+        {
+            return false;
+        }
+
+        foreach (KeptPed kept in _kept.Values)
+        {
+            if (kept.PedId == ped.Value)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>True when this rival's own ped has been hidden and not brought back since.</summary>
     public bool IsKeptHidden(int rivalId) => _kept.TryGetValue(rivalId, out KeptPed? kept) && kept.Hidden;
 
@@ -134,6 +153,11 @@ public sealed class Gta6Bridge : IGameBridge
         if (e == null)
         {
             throw new ArgumentNullException(nameof(e));
+        }
+
+        if (e is GameLoaded)
+        {
+            _tracker.ResetFight();
         }
 
         e.At = _now;
@@ -299,6 +323,16 @@ public sealed class Gta6Bridge : IGameBridge
             return false;
         }
 
+        foreach (KeyValuePair<int, KeptPed> pair in _kept)
+        {
+            if (pair.Key != rivalId && pair.Value.PedId == source.Value)
+            {
+                _host.Log("rival " + rivalId + ": ped " + source.Value + " is already kept by rival " + pair.Key
+                    + ", he will come back with his birth model");
+                return false;
+            }
+        }
+
         HostResult result = _host.Send(new HostCommand { Kind = CommandKind.Keep, Ped = source.Value }, QueryTimeoutMilliseconds);
         if (!result.Ok)
         {
@@ -353,7 +387,12 @@ public sealed class Gta6Bridge : IGameBridge
             return false;
         }
 
-        Hide(rivalId, kept, seen);
+        if (!Hide(rivalId, kept, seen))
+        {
+            _kept.Remove(rivalId);
+            return false;
+        }
+
         return true;
     }
 
@@ -521,7 +560,11 @@ public sealed class Gta6Bridge : IGameBridge
             {
                 // He survived: his own ped goes back into hiding for his next return.
                 back.Out = false;
-                Hide(mod.KeptRivalId.Value, back, seen);
+                if (!Hide(mod.KeptRivalId.Value, back, seen))
+                {
+                    _kept.Remove(mod.KeptRivalId.Value);
+                }
+
                 gone.Add(mod.Id);
                 continue;
             }
@@ -581,7 +624,10 @@ public sealed class Gta6Bridge : IGameBridge
 
             if (!kept.Hidden && !seen.Has(PedFlags.OnScreen) && seen.Position.DistanceTo(s.Player) >= _config.DespawnDistance)
             {
-                Hide(pair.Key, kept, seen);
+                if (!Hide(pair.Key, kept, seen))
+                {
+                    drop.Add(pair.Key);
+                }
             }
         }
 
@@ -591,7 +637,7 @@ public sealed class Gta6Bridge : IGameBridge
         }
     }
 
-    private void Hide(int rivalId, KeptPed kept, PedSnapshot seen)
+    private bool Hide(int rivalId, KeptPed kept, PedSnapshot seen)
     {
         var at = new Vec3(seen.Position.X, seen.Position.Y, seen.Position.Z - HideDepth);
         HostResult result = _host.Send(new HostCommand { Kind = CommandKind.Hide, Ped = kept.PedId, Position = at }, QueryTimeoutMilliseconds);
@@ -599,14 +645,18 @@ public sealed class Gta6Bridge : IGameBridge
         {
             _host.Log("rival " + rivalId + ": his own ped " + kept.PedId + " cannot be hidden (" + HostStatus.Describe(result.Status)
                 + "), he will come back with his birth model");
-            _kept.Remove(rivalId);
-            _host.Send(new HostCommand { Kind = CommandKind.Release, Ped = kept.PedId }, 0);
-            return;
+            if (result.Status != HostStatus.UnknownPed)
+            {
+                _host.Send(new HostCommand { Kind = CommandKind.Delete, Ped = kept.PedId }, 0);
+            }
+
+            return false;
         }
 
         kept.Hidden = true;
         _host.Log("rival " + rivalId + ": his own ped " + kept.PedId + " hidden " + Math.Round(seen.Position.DistanceTo(PlayerPosition))
             + " m from the player");
+        return true;
     }
 
     /// <summary>A kept ped no longer needed: deleted (hidden first when it is still in the open).</summary>
@@ -653,6 +703,11 @@ public sealed class Gta6Bridge : IGameBridge
         {
             _host.Log("rival " + request.RivalId + ": his own ped " + kept.PedId + " cannot come back (" + HostStatus.Describe(result.Status)
                 + "), birth model instead");
+            if (result.Status != HostStatus.UnknownPed)
+            {
+                _host.Send(new HostCommand { Kind = CommandKind.Delete, Ped = kept.PedId }, 0);
+            }
+
             _kept.Remove(request.RivalId);
             return null;
         }

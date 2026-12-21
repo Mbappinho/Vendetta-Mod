@@ -64,7 +64,9 @@ public sealed class RngSet
 
         foreach (KeyValuePair<string, RngStreamState> pair in snapshot)
         {
-            if (Enum.TryParse(pair.Key, ignoreCase: false, out RngStream stream))
+            if (pair.Value != null
+                && Enum.TryParse(pair.Key, ignoreCase: false, out RngStream stream)
+                && Enum.IsDefined(typeof(RngStream), stream))
             {
                 set._streams[stream] = Pcg32.FromState(pair.Value.State, pair.Value.Increment);
             }

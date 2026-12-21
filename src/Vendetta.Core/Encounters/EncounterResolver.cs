@@ -48,7 +48,7 @@ public sealed class EncounterResolver
     public EncounterOutcome RivalDied(Rival rival, int day, ProtagonistSlot target, DamageCause cause, string? zone, string? weapon, string? street = null)
     {
         Touch(rival, day);
-        CountDefeat(rival);
+        CountDefeat(rival, day, target);
 
         TraitEffects? cheat = rival.Traits
             .Select(t => _data.Trait(t)?.Effects)
@@ -78,7 +78,7 @@ public sealed class EncounterResolver
         bool fled = participant.Outcome == CombatOutcome.Fled;
         if (fled)
         {
-            CountDefeat(rival);
+            CountDefeat(rival, day, target);
         }
 
         bool seriouslyWounded = participant.HealthRatio < _balance.SurvivorHealthThreshold;
@@ -91,9 +91,14 @@ public sealed class EncounterResolver
         if (seriouslyWounded)
         {
             _genesis.AddScar(rival, participant.WorstDamage, day, target, Rng);
+            Convalesce(rival, day);
+        }
+        else
+        {
+            rival.Status = RivalStatus.Active;
+            rival.AvailableFromDay = Math.Max(rival.AvailableFromDay, day + Cooldown(rival));
         }
 
-        Convalesce(rival, day);
         return fled ? EncounterOutcome.RivalFled : EncounterOutcome.RivalSurvived;
     }
 
@@ -176,13 +181,21 @@ public sealed class EncounterResolver
         rival.AvailableFromDay = Math.Max(rival.AvailableFromDay, day + Math.Max(1, days));
     }
 
-    /// <summary>A lieutenant beaten by the player opens the way to the boss.</summary>
-    private void CountDefeat(Rival rival)
+    /// <summary>A lieutenant beaten by the player opens the way to the boss and draws the boss's grudge.</summary>
+    private void CountDefeat(Rival rival, int day, ProtagonistSlot target)
     {
         FactionDefinition? faction = _data.Faction(rival.FactionId);
-        if (faction != null && faction.Kind == RivalKind.Gang && faction.Ranks.Count >= 2 && rival.Rank == faction.Ranks.Count - 1)
+        if (faction == null || faction.Kind != RivalKind.Gang || faction.Ranks.Count < 2 || rival.Rank != faction.Ranks.Count - 1)
         {
-            _registry.State.FactionStateFor(faction.Id).LieutenantsDefeated++;
+            return;
+        }
+
+        _registry.State.FactionStateFor(faction.Id).LieutenantsDefeated++;
+        Rival? boss = _registry.AtRank(faction.Id, faction.Ranks.Count).FirstOrDefault();
+        if (boss != null)
+        {
+            AddHate(boss, target, _balance.InitialHate);
+            boss.AddMemory(Memory(day, MemoryKind.Fought, target, null, "lieutenant:" + rival.Id, WoundedWeight), _balance.MaxMemoryEntries);
         }
     }
 

@@ -152,17 +152,11 @@ public sealed class VendettaHost
 
     private void Load(IGameBridge bridge, string? slotKey)
     {
+        // Finish pending background writes before reading disk so a quick load right after a save never sees stale data.
+        _writer.Flush(TimeSpan.FromSeconds(5));
         string slot = SaveStore.SanitizeSlot(slotKey);
         GameClock now = bridge.Now;
         StoreLoadResult result = _store.Load(slot, _serializer);
-        foreach (string warning in result.Warnings)
-        {
-            NoticeKind kind = result.Status == LoadStatus.FutureVersion ? NoticeKind.NewerSave
-                : result.Source == LoadSource.Backup ? NoticeKind.BackupRestored
-                : NoticeKind.SaveDamaged;
-            Notice(kind, warning, now);
-        }
-
         int offset = 0;
         if (result.Status == LoadStatus.Loaded && result.File != null)
         {
@@ -176,10 +170,9 @@ public sealed class VendettaHost
                 if (!_olderSaveWarned)
                 {
                     _olderSaveWarned = true;
-                    Notice(NoticeKind.OlderGameSave, "This game save is older than Vendetta's state: the rivals remember what happened since.", now);
+                    Notice(NoticeKind.OlderGameSave, "This game save is older than Vendetta's state: the rivals remember what happened since.", now, offset);
                 }
             }
-
             else if (now.Day + offset > state.CurrentDay + _balance.MaxCatchUpDays)
             {
                 // A long absence, or a game calendar that jumped: the mod lives at most MaxCatchUpDays of it,
@@ -197,11 +190,19 @@ public sealed class VendettaHost
             }
 
             Engine = VendettaEngine.NewGame(_data, _balance, _seedSource(), now.Day);
-            Notice(NoticeKind.NewPlaythrough, "Vendetta starts a new story on slot " + slot + ".", now);
+            Notice(NoticeKind.NewPlaythrough, "Vendetta starts a new story on slot " + slot + ".", now, offset);
             foreach (EngineEvent e in Engine.DrainOutbox())
             {
                 _outbox.Add(e);
             }
+        }
+
+        foreach (string warning in result.Warnings)
+        {
+            NoticeKind kind = result.Status == LoadStatus.FutureVersion ? NoticeKind.NewerSave
+                : result.Source == LoadSource.Backup ? NoticeKind.BackupRestored
+                : NoticeKind.SaveDamaged;
+            Notice(kind, warning, now, offset);
         }
 
         Options.ApplyTo(Engine);
@@ -209,8 +210,8 @@ public sealed class VendettaHost
         DayOffset = offset;
     }
 
-    private void Notice(NoticeKind kind, string message, GameClock at) =>
-        _outbox.Add(new PersistenceNotice(kind, message) { At = new GameClock(at.Day + DayOffset, at.MinuteOfDay, at.RealMilliseconds) });
+    private void Notice(NoticeKind kind, string message, GameClock at, int? dayOffset = null) =>
+        _outbox.Add(new PersistenceNotice(kind, message) { At = new GameClock(at.Day + (dayOffset ?? DayOffset), at.MinuteOfDay, at.RealMilliseconds) });
 
     private static ulong NewSeed()
     {

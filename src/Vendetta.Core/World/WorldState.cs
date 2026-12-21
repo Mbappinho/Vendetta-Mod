@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Vendetta.Core.Model;
 using Vendetta.Core.Randomness;
@@ -64,7 +65,7 @@ public sealed class WorldState
 
     public ulong MasterSeed { get; set; }
 
-    public SortedDictionary<string, RngStreamState> RngStreams { get; set; } = new SortedDictionary<string, RngStreamState>();
+    public SortedDictionary<string, RngStreamState> RngStreams { get; set; } = new SortedDictionary<string, RngStreamState>(StringComparer.Ordinal);
 
     /// <summary>Last in-game day the daily tick processed.</summary>
     public int CurrentDay { get; set; }
@@ -73,7 +74,7 @@ public sealed class WorldState
 
     public List<Rival> Rivals { get; set; } = new List<Rival>();
 
-    public SortedDictionary<string, FactionState> Factions { get; set; } = new SortedDictionary<string, FactionState>();
+    public SortedDictionary<string, FactionState> Factions { get; set; } = new SortedDictionary<string, FactionState>(StringComparer.Ordinal);
 
     /// <summary>Day counted by <see cref="GenesisCountToday"/>.</summary>
     public int GenesisCountDay { get; set; } = -1;

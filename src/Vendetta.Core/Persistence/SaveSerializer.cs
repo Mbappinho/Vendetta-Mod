@@ -104,12 +104,28 @@ public sealed class SaveSerializer
             return Corrupt("not a Vendetta save", 0);
         }
 
-        int version = root["schemaVersion"]?.Type == JTokenType.Integer ? (int)root["schemaVersion"]! : 0;
-        if (version < 1)
+        JToken? versionToken = root["schemaVersion"];
+        long rawVersion;
+        try
         {
-            return Corrupt("missing schema version", version);
+            rawVersion = versionToken?.Type == JTokenType.Integer ? (long)versionToken : 0;
+        }
+        catch (OverflowException)
+        {
+            return Corrupt("invalid schema version", 0);
         }
 
+        if (rawVersion < 1)
+        {
+            return Corrupt("missing schema version", 0);
+        }
+
+        if (rawVersion > int.MaxValue)
+        {
+            return Corrupt("invalid schema version", 0);
+        }
+
+        int version = (int)rawVersion;
         if (version > _currentVersion)
         {
             return new LoadResult { Status = LoadStatus.FutureVersion, FileVersion = version, Error = "written by a newer version of Vendetta (schema " + version + ")" };
@@ -141,6 +157,10 @@ public sealed class SaveSerializer
                 return Corrupt(problem, fileVersion);
             }
 
+            // Re-wrap sorted dictionaries with Ordinal ordering so INV-10 holds under non-invariant OS cultures.
+            file!.World.RngStreams = new SortedDictionary<string, Vendetta.Core.Randomness.RngStreamState>(file.World.RngStreams, StringComparer.Ordinal);
+            file.World.Factions = new SortedDictionary<string, Vendetta.Core.World.FactionState>(file.World.Factions, StringComparer.Ordinal);
+
             return new LoadResult { Status = LoadStatus.Loaded, File = file, FileVersion = fileVersion };
         }
         catch (Exception ex) when (ex is JsonException || ex is InvalidCastException || ex is ArgumentException || ex is FormatException || ex is OverflowException)
@@ -157,7 +177,7 @@ public sealed class SaveSerializer
             JToken? token = Parse(json)["schemaVersion"];
             return token != null && token.Type == JTokenType.Integer ? (int)token : (int?)null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException || ex is OverflowException)
         {
             return null;
         }
@@ -175,9 +195,16 @@ public sealed class SaveSerializer
     /// <summary>Consistency checks a hand-edited or truncated file could break.</summary>
     private static string? Check(SaveFile file)
     {
-        if (file.World == null || file.World.Rivals == null)
+        if (file.World == null || file.World.Rivals == null || file.World.Factions == null
+            || file.World.RngStreams == null || file.World.Director == null
+            || file.World.PendingRumors == null || file.World.RecentGenesisDays == null)
         {
-            return "no world state";
+            return "incomplete world state";
+        }
+
+        if (file.World.Director.RecentRivalIds == null || file.World.Director.RecentTauntIds == null)
+        {
+            return "incomplete director memory";
         }
 
         var ids = new HashSet<int>();
@@ -186,6 +213,13 @@ public sealed class SaveSerializer
             if (rival == null || rival.Id < 1 || !ids.Add(rival.Id))
             {
                 return "duplicate or invalid rival id";
+            }
+
+            if (rival.Name == null || rival.Traits == null || rival.RevealedTraits == null
+                || rival.Scars == null || rival.Memory == null || rival.Hate == null
+                || rival.Appearance == null || string.IsNullOrWhiteSpace(rival.FactionId))
+            {
+                return "incomplete rival data";
             }
         }
 

@@ -91,6 +91,22 @@ public sealed class EncounterDirector
     public bool IsRivalPed(PedHandle ped) =>
         (Current != null && Current.RivalPed.Equals(ped)) || _formerRivalPeds.Contains(ped);
 
+    /// <summary>Records a rival's ped so genesis ignores it even before its first encounter.</summary>
+    public void RememberRivalPed(PedHandle ped)
+    {
+        if (ped.IsNone)
+        {
+            return;
+        }
+
+        _formerRivalPeds.Remove(ped);
+        _formerRivalPeds.Add(ped);
+        while (_formerRivalPeds.Count > MaxHiddenPeds)
+        {
+            _formerRivalPeds.RemoveAt(0);
+        }
+    }
+
     /// <summary>One evaluation: checks the gates in order, then picks and spawns a rival.</summary>
     public ActiveEncounter? Evaluate(IGameBridge bridge, GameClock now)
     {
@@ -364,11 +380,13 @@ public sealed class EncounterDirector
 
         if (busted && encounter.Kind == ReturnKind.Pursuit)
         {
+            encounter.ContactMade = true;
             return End(bridge, _resolver.RivalArrestedPlayer(rival, at.Day, encounter.Target), AbandonReason.None, at);
         }
 
         if (!busted && encounter.Contains(responsible))
         {
+            encounter.ContactMade = true;
             return End(bridge, _resolver.RivalKilledPlayer(rival, at.Day, encounter.Target, null, null), AbandonReason.None, at);
         }
 
@@ -420,7 +438,7 @@ public sealed class EncounterDirector
 
         Rival? rival = _registry.Find(encounter.RivalId);
         TauntSituation? last = LastWords(outcome);
-        if (rival != null && last.HasValue)
+        if (rival != null && last.HasValue && !bridge.IsStoryContentActive)
         {
             Say(bridge, encounter, rival, last.Value, now.Day);
         }
@@ -441,11 +459,7 @@ public sealed class EncounterDirector
             released++;
         }
 
-        _formerRivalPeds.Add(encounter.RivalPed);
-        while (_formerRivalPeds.Count > MaxHiddenPeds)
-        {
-            _formerRivalPeds.RemoveAt(0);
-        }
+        RememberRivalPed(encounter.RivalPed);
 
         _lastEnd = now.RealMilliseconds;
         var report = new EncounterReport

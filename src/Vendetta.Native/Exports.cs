@@ -47,7 +47,15 @@ public static unsafe class Exports
         }
         catch (Exception ex)
         {
-            Write("exception: " + ex);
+            try
+            {
+                Write("exception: " + ex);
+            }
+            catch (Exception)
+            {
+                // Never let a managed exception escape an UnmanagedCallersOnly entry point.
+            }
+
             return ErrorCrashed;
         }
     }

@@ -86,6 +86,46 @@ public class VendettaEngineTests
     }
 
     [Fact]
+    public void The_daily_tick_waits_for_the_active_encounter_to_end()
+    {
+        VendettaEngine engine = NewEngine(day: 10);
+        Rival rival = AddRival(engine, 1, hateP1: 60);
+        var bridge = new FakeGameBridge { Day = 10 };
+        ActiveEncounter encounter = RunUntilEncounter(engine, bridge);
+
+        bridge.Day = 12;
+        engine.Update(bridge);
+        Assert.Equal(10, engine.State.CurrentDay);
+
+        engine.Director.OnCombatResolved(bridge, new CombatResolved
+        {
+            At = bridge.Now,
+            Protagonist = ProtagonistSlot.P1,
+            Participants = new List<CombatParticipant>
+            {
+                new CombatParticipant { Ped = encounter.RivalPed, Outcome = CombatOutcome.Alive, HealthRatio = 1f },
+            },
+        });
+        engine.Update(bridge);
+        Assert.Equal(12, engine.State.CurrentDay);
+    }
+
+    [Fact]
+    public void Game_loaded_stops_updating_the_old_engine_immediately()
+    {
+        VendettaEngine engine = NewEngine(day: 10);
+        AddRival(engine, 1, hateP1: 60);
+        var bridge = new FakeGameBridge { Day = 20, WantedLevel = 3 };
+        bridge.Push(new GameLoaded { SlotKey = "slot2" });
+
+        engine.Update(bridge);
+
+        Assert.Equal(10, engine.State.CurrentDay);
+        Assert.Equal(-1, engine.State.LastPursuitDay);
+        Assert.Single(engine.DrainOutbox().OfType<LoadRequested>());
+    }
+
+    [Fact]
     public void A_surviving_rival_is_never_turned_into_a_second_rival()
     {
         VendettaEngine engine = NewEngine(tweak: b =>

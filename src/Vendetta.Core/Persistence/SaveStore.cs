@@ -52,6 +52,13 @@ public sealed class SaveStore
 
     public string Directory { get; }
 
+    private static readonly HashSet<string> ReservedWindowsNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
     /// <summary>A file-name-safe slot key; anything unusable becomes "default".</summary>
     public static string SanitizeSlot(string? slot)
     {
@@ -74,7 +81,12 @@ public sealed class SaveStore
             result = result.Substring(0, 64);
         }
 
-        return result.Trim('_').Length == 0 ? DefaultSlot : result;
+        if (result.Trim('_').Length == 0)
+        {
+            return DefaultSlot;
+        }
+
+        return ReservedWindowsNames.Contains(result) ? "_" + result : result;
     }
 
     public string PathFor(string? slot) => Path.Combine(Directory, SanitizeSlot(slot) + Extension);
@@ -103,6 +115,15 @@ public sealed class SaveStore
             return;
         }
 
+        // Replace first into a staging backup so a transient File.Replace error never destroys .bak1..3.
+        string incomingBackup = path + ".bak0";
+        if (File.Exists(incomingBackup))
+        {
+            File.Delete(incomingBackup);
+        }
+
+        File.Replace(temp, path, incomingBackup);
+
         string oldest = BackupPath(slot, BackupCount);
         if (File.Exists(oldest))
         {
@@ -118,7 +139,7 @@ public sealed class SaveStore
             }
         }
 
-        File.Replace(temp, path, BackupPath(slot, 1));
+        File.Move(incomingBackup, BackupPath(slot, 1));
     }
 
     /// <summary>Schema version of the save in place, or null if there is none or it is unreadable.</summary>

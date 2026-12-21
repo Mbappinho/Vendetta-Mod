@@ -79,4 +79,19 @@ public class RevengeDesireTests
         Assert.Equal(knowsMask.Id, only.Rival.Id);
         Assert.NotEqual(knowsP1.Id, only.Rival.Id);
     }
+
+    [Fact]
+    public void Light_preset_allows_a_plain_new_rival_to_return_after_cooldown()
+    {
+        var data = TestData.Load();
+        var light = data.Balance.Resolve("light");
+        var state = new Vendetta.Core.World.WorldState { MasterSeed = 1UL };
+        var registry = new Vendetta.Core.World.RivalRegistry(data, light, state);
+        var desire = new RevengeDesire(data, light);
+        Rival rival = TestRivals.Add(data, light, registry, Kings, 1, hateP1: light.InitialHate - (2 * light.HateDecayPerDay), lastEncounterDay: 0, traits: "cautious");
+
+        List<RevengeCandidate> queue = desire.Queue(registry.Living, ProtagonistSlot.P1, masked: false, day: 5);
+
+        Assert.Contains(queue, c => c.Rival.Id == rival.Id);
+    }
 }

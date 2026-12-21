@@ -76,6 +76,16 @@ public sealed class EventTracker
     /// </summary>
     public PedSnapshot? LastSeenFighter(long pedId) => _lastFighters.TryGetValue(pedId, out PedSnapshot? ped) ? ped : null;
 
+    /// <summary>Clears any in-progress fight state (called when a game save is loaded).</summary>
+    public void ResetFight()
+    {
+        _fight = false;
+        _fighters.Clear();
+        _lastFighters.Clear();
+        _downPeds.Clear();
+        _lastFightReportMs = long.MinValue / 2;
+    }
+
     public List<GameEvent> Process(WorldSnapshot s, GameClock clock)
     {
         if (s == null)
@@ -88,7 +98,7 @@ public sealed class EventTracker
         bool dead = s.Has(PlayerFlags.Dead);
         bool arrested = s.Has(PlayerFlags.Arrested);
 
-        if (s.PlayerModel != 0)
+        if (s.PlayerModel != 0 && s.Has(PlayerFlags.Playing) && !s.Has(PlayerFlags.Loading) && !s.Has(PlayerFlags.Switching))
         {
             ProtagonistSlot slot = _characters.SlotOf(s.PlayerModel);
             if (_initialized && slot != Character)
@@ -157,10 +167,10 @@ public sealed class EventTracker
         _wasDead = dead;
         _wasArrested = arrested;
 
-        if (s.WantedLevel != _wanted)
+        int level = Math.Max(0, s.WantedLevel);
+        if (level != _wanted)
         {
             int old = _wanted;
-            int level = Math.Max(0, s.WantedLevel);
             _peak = Math.Max(_peak, level);
             bool ended = level == 0 && old > 0;
             bool down = dead || arrested || now - _lastDownMs < DownGraceMilliseconds;
@@ -180,7 +190,11 @@ public sealed class EventTracker
         }
 
         TrackModDeaths(s, clock, events);
-        TrackFight(s, clock, events);
+        if (!dead && !arrested)
+        {
+            TrackFight(s, clock, events);
+        }
+
         RememberPeds(s);
         return events;
     }
@@ -409,7 +423,7 @@ public sealed class EventTracker
             PlayerDied = playerDied,
             Killer = killer,
             Protagonist = Character,
-            PlayerWasMasked = _maskedAtFightStart && Masked,
+            PlayerWasMasked = _fight ? (_maskedAtFightStart && Masked) : Masked,
         };
 
         _lastFighters.Clear();
@@ -473,7 +487,8 @@ public sealed class EventTracker
 
         if (fight.Participants.Count > 0 || playerDied)
         {
-            Messages.Add("fight over after " + ((s.RealMilliseconds - _fightStartMs) / 1000) + " s: " + fight.Participants.Count
+            long durationSeconds = _fight ? Math.Max(0, (s.RealMilliseconds - _fightStartMs) / 1000) : 0;
+            Messages.Add("fight over after " + durationSeconds + " s: " + fight.Participants.Count
                 + " peds" + (playerDied ? ", player dead" : string.Empty) + (details.Count > 0 ? " (" + string.Join(", ", details) + ")" : string.Empty));
             events.Add(fight);
         }

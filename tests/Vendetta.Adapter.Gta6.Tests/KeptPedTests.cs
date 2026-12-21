@@ -216,4 +216,36 @@ public class KeptPedTests
         dead.Step();
         Assert.False(dead.Bridge.Keep(1, new PedHandle(7), "SARC0001"));
     }
+
+    [Fact]
+    public void One_ped_cannot_be_kept_by_two_rivals()
+    {
+        Rig rig = Born_from(7, out _);
+        Assert.True(rig.Bridge.Keep(1, new PedHandle(7), "SARC0001"));
+        Assert.False(rig.Bridge.Keep(2, new PedHandle(7), "SARC0001"));
+        Assert.Equal(7, rig.Bridge.KeptPedOf(1));
+        Assert.Equal(0, rig.Bridge.KeptPedOf(2));
+        Assert.True(rig.Bridge.IsKeptPed(new PedHandle(7)));
+    }
+
+    [Fact]
+    public void Failed_hide_or_bring_deletes_the_ped_instead_of_leaking_it()
+    {
+        Rig hideFail = Born_from(7, out PedSnapshot source);
+        Assert.True(hideFail.Bridge.Keep(1, new PedHandle(7), "SARC0001"));
+        hideFail.Host.Kept.Remove(7);
+        source.Flags &= ~PedFlags.OnScreen;
+        source.Position = new Vec3(120, 0, 0);
+        hideFail.Step();
+        Assert.Equal(0, hideFail.Bridge.KeptCount);
+        Assert.Contains(hideFail.Host.Of(CommandKind.Delete), c => c.Ped == 7);
+
+        Rig bringFail = Born_from(8, out PedSnapshot source8);
+        Assert.True(bringFail.Bridge.Keep(2, new PedHandle(8), "SARC0001"));
+        source8.Flags = PedFlags.None;
+        Assert.False(bringFail.Bridge.SpawnSquad(Return(2)) == null);
+        Assert.False(bringFail.Bridge.LastRivalWasKept);
+        Assert.Equal(0, bringFail.Bridge.KeptCount);
+        Assert.Contains(bringFail.Host.Of(CommandKind.Delete), c => c.Ped == 8);
+    }
 }

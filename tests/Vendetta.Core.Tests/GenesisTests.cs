@@ -435,4 +435,31 @@ public class GenesisTests
     {
         Assert.Null(GenesisService.ScarFrom(DamageCause.Unknown));
     }
+
+    [Fact]
+    public void A_dead_player_killer_does_not_become_a_living_rival()
+    {
+        var f = new Fixture();
+        PedHandle killer = f.Ped(10, Kings);
+        f.Peds[10].IsAlive = false;
+        CombatResolved fight = Fight(4, new CombatParticipant { Ped = killer, Outcome = CombatOutcome.Dead, HealthRatio = 0f });
+        fight.PlayerDied = true;
+        fight.Killer = killer;
+
+        Assert.Empty(f.Fight(fight));
+    }
+
+    [Fact]
+    public void An_unharmed_player_killer_receives_no_scar()
+    {
+        var f = new Fixture();
+        PedHandle killer = f.Ped(10, Kings);
+        CombatResolved fight = Fight(4, new CombatParticipant { Ped = killer, Outcome = CombatOutcome.Alive, HealthRatio = 1.0f, WorstDamage = DamageCause.Bullet });
+        fight.PlayerDied = true;
+        fight.Killer = killer;
+
+        Rival rival = Assert.Single(f.Fight(fight)).Rival;
+
+        Assert.Empty(rival.Scars);
+    }
 }

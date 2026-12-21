@@ -142,6 +142,19 @@ public class DataLoaderTests
     }
 
     [Fact]
+    public void Non_default_presets_are_checked_against_factions_and_traits()
+    {
+        JObject root = JObject.Parse(TestData.Read(DataLoader.BalanceFileName));
+        root["presets"]!["light"]!["maxActiveRivals"] = 15;
+        root["presets"]!["light"]!["traitsForLieutenantOrAbove"] = 99;
+
+        DataValidationException error = Assert.Throws<DataValidationException>(() => LoadWith(balance: root.ToString()));
+
+        Assert.Contains(error.Errors, e => e.Contains("preset \"light\"") && e.Contains("maxActiveRivals"));
+        Assert.Contains(error.Errors, e => e.Contains("preset \"light\"") && e.Contains("trait groups"));
+    }
+
+    [Fact]
     public void Trait_names_are_required_in_french_and_english()
     {
         JObject root = JObject.Parse(TestData.Read(DataLoader.TraitsFile));
