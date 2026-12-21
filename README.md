@@ -43,16 +43,16 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), what the code actually d
 
 Vendetta is built incrementally while keeping all pacing invariants green in `Vendetta.Sim`:
 
-| Phase | Target | Highlights | Status |
-| --- | --- | --- | --- |
-| **Phase 0** | `v0.2.x` | Reliability, save matching by clock + position, crash log, full FR/EN data, modular config | In progress |
-| **Phase 1** | `v0.3` | Map icons (blips), real street gang groups, weapons, zones, vehicles, rival cop | Next |
-| **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, dynamic survival weight, witness unmasking | Planned |
-| **Phase 3** | `v0.5` | In-game rival journal, faction hierarchy view, hunt board | Planned |
-| **Phase 4** | `v0.6` | Rival links (kin, bodyguards, feuds), delayed news, tactical adaptation, interrogation | Planned |
-| **Phase 5** | `v1.0+` | JSON encounter cards, live rival clashes, global tension meter | Planned |
+| Phase | Target | Highlights | Progress | Status |
+| --- | --- | --- | --- | --- |
+| **Phase 0** | `v0.2.x` | Reliability, save matching, crash log, full FR/EN data, modular config | `██░░░░░░░░` 22% | 🟢 In progress |
+| **Phase 1** | `v0.3` | Map icons (blips), real street gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% | 🔵 Next |
+| **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, dynamic survival weight, unmasking | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 3** | `v0.5` | In-game rival journal, faction hierarchy view, hunt board | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 4** | `v0.6` | Rival links (kin, bodyguards, feuds), delayed news, adaptation, interrogation | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 5** | `v1.0+` | JSON encounter cards, live rival clashes, global tension meter | `░░░░░░░░░░` 0% | 🟡 1.0 Target |
 
-See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the full visual diagram, detailed checklists, non-goals and guidelines for contributors and AI assistants.
+> See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the color-coded timeline, architecture layer map, full checklists, non-goals and guidelines for contributors and AI assistants.
 
 ## Build, test, simulate
 
