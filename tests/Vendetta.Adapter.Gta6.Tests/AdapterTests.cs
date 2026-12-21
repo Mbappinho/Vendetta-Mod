@@ -125,6 +125,13 @@ public class ConfigTests
     {
         Assert.Throws<DataValidationException>(() => new FactionMatcher(TestData.Load(), Gta6Config.Parse("{\"unknownEnemyFaction\": \"law\"}")));
     }
+
+    [Fact]
+    public void Record_trace_defaults_to_false_and_null_characters_are_rejected()
+    {
+        Assert.False(Gta6Config.Parse("{}").RecordTrace);
+        Assert.Throws<DataValidationException>(() => Gta6Config.Parse("{\"characters\": {\"P1\": null}}"));
+    }
 }
 
 public class FactionMatcherTests
@@ -225,6 +232,19 @@ public class ClockReaderTests
         s.Minute = 10;
         Assert.Equal(1, clock.Read(s).Day);
         Assert.True(clock.SessionOnly);
+    }
+
+    [Fact]
+    public void A_transient_snapshot_without_date_keeps_the_last_valid_day()
+    {
+        var clock = new ClockReader(480);
+        var dated = new WorldSnapshot { Flags = PlayerFlags.HasDate, Year = 2020, Month = 0, DayOfMonth = 1, Hour = 12, Minute = 0 };
+        int day = clock.Read(dated).Day;
+        Assert.True(day > 0);
+
+        var glitch = new WorldSnapshot { Flags = PlayerFlags.None, Hour = 12, Minute = 1 };
+        Assert.Equal(day, clock.Read(glitch).Day);
+        Assert.False(clock.SessionOnly);
     }
 }
 
@@ -357,6 +377,46 @@ public class EventTrackerTests
         Assert.True(fight.PlayerDied);
         Assert.Equal(7, fight.Killer.Value);
         Assert.Equal(7, events.OfType<PlayerDied>().Single().Responsible.Value);
+    }
+
+    [Fact]
+    public void Player_death_does_not_open_a_phantom_fight_and_one_shot_kill_respects_mask()
+    {
+        var rig = new Rig();
+        rig.Step();
+        rig.Host.Kits.Add(0xCB02BF1C);
+        rig.Step();
+        Assert.True(rig.Bridge.IsPlayerMasked);
+
+        // One-shot kill with no prior fight while masked.
+        rig.Host.Flags |= PlayerFlags.Dead;
+        rig.Host.Killer = 7;
+        rig.Host.AddPed(7, new Vec3(10, 0, 0), flags: PedFlags.Alive | PedFlags.InCombat);
+        GameEvent[] death = rig.Step();
+        CombatResolved fight = death.OfType<CombatResolved>().Single();
+        Assert.True(fight.PlayerDied);
+        Assert.True(fight.PlayerWasMasked);
+        Assert.False(rig.Tracker.InFight);
+
+        // Still dead with enemy still in combat: no phantom fight starts.
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Empty(rig.Step().OfType<CombatResolved>());
+            Assert.False(rig.Tracker.InFight);
+        }
+    }
+
+    [Fact]
+    public void Reset_fight_clears_an_active_fight_on_game_load()
+    {
+        var rig = new Rig();
+        rig.Step();
+        rig.Host.AddPed(1, new Vec3(10, 0, 0), flags: PedFlags.Alive | PedFlags.InCombat);
+        rig.Step();
+        Assert.True(rig.Tracker.InFight);
+
+        rig.Bridge.Push(new GameLoaded { SlotKey = "SARC0001" });
+        Assert.False(rig.Tracker.InFight);
     }
 
     [Fact]

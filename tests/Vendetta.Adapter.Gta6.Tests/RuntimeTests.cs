@@ -63,13 +63,15 @@ public class RuntimeTests : IDisposable
             Step(host, runtime);
         }
 
-        Assert.True(runtime.Started);
+        Assert.False(runtime.Started);
         Assert.DoesNotContain(host.Notifications, n => n.StartsWith("Vendetta prêt", StringComparison.Ordinal));
 
         host.Flags &= ~PlayerFlags.Loading;
         Step(host, runtime);
+        Assert.True(runtime.Started);
         Step(host, runtime);
         Assert.DoesNotContain(host.Notifications, n => n.StartsWith("Vendetta prêt", StringComparison.Ordinal));
+        Step(host, runtime);
         Step(host, runtime);
         Step(host, runtime);
         Assert.Single(host.Notifications, n => n.StartsWith("Vendetta prêt", StringComparison.Ordinal));
@@ -253,6 +255,60 @@ public class RuntimeTests : IDisposable
         Step(host, runtime);
         Assert.Contains(host.Notifications, n => n.StartsWith("Vendetta : 2 rivaux", StringComparison.Ordinal));
         Assert.Contains(host.Commands, c => c.Kind == CommandKind.SetStatusKey && c.I0 == 0x76);
+    }
+
+    [Fact]
+    public void Police_rival_is_disabled_when_law_has_no_spawn_models()
+    {
+        var host = new ScriptedHost();
+        var runtime = new Gta6Runtime(host, TestData.Folder, _saves, new RuntimeOptions { Seed = SelfTest.Seed, Preset = SelfTest.TestPreset });
+        Step(host, runtime);
+
+        Assert.False(runtime.Vendetta.Options.PoliceRival);
+        Assert.False(runtime.Vendetta.Engine!.Director.PoliceRivalEnabled);
+    }
+
+    [Fact]
+    public void Waiting_past_loading_avoids_learning_wrong_character_and_fake_day_offset()
+    {
+        var host = new ScriptedHost { Year = 0, Month = 0, Day = 0, PlayerModel = 0xDEADBEEF };
+        host.Flags = PlayerFlags.Loading;
+        var runtime = new Gta6Runtime(host, TestData.Folder, _saves, new RuntimeOptions { Seed = SelfTest.Seed, Preset = SelfTest.TestPreset });
+        Step(host, runtime);
+        Assert.False(runtime.Started);
+        Assert.False(File.Exists(Path.Combine(_saves, CharacterMap.LearnedFileName)));
+
+        host.Year = 2019;
+        host.Month = 7;
+        host.Day = 3;
+        host.PlayerModel = 0x11111111;
+        host.Flags = PlayerFlags.Playing | PlayerFlags.HasDate | PlayerFlags.KitsRead;
+        Step(host, runtime);
+
+        Assert.True(runtime.Started);
+        Assert.Equal(0, runtime.Vendetta.DayOffset);
+        Assert.True(runtime.Bridge.Now.Day > 100000);
+    }
+
+    [Fact]
+    public void Status_key_shows_the_offset_mod_day()
+    {
+        var host = new ScriptedHost();
+        var first = new Gta6Runtime(host, TestData.Folder, _saves, new RuntimeOptions { Seed = SelfTest.Seed, Preset = SelfTest.TestPreset });
+        Step(host, first);
+        first.Bridge.Push(new GameSaved { SlotKey = "default" });
+        Step(host, first);
+        first.Stop();
+
+        var older = new ScriptedHost { Year = host.Year - 1, Month = host.Month, Day = host.Day };
+        var second = new Gta6Runtime(older, TestData.Folder, _saves, new RuntimeOptions { Seed = SelfTest.Seed, Preset = SelfTest.TestPreset });
+        Step(older, second);
+        Assert.True(second.Vendetta.DayOffset > 0);
+        int expectedDay = second.Bridge.Now.Day + second.Vendetta.DayOffset;
+        older.PendingKeys = HostKeys.Status;
+        Step(older, second);
+
+        Assert.Contains(older.Notifications, n => n.Contains("jour " + expectedDay + ","));
     }
 
     private static void Step(ScriptedHost host, Gta6Runtime runtime, int gameMinutes = 0)

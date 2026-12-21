@@ -83,7 +83,7 @@
     },
     "light": {
       "survivorChance": 0.5,
-      "desireThreshold": 45,
+      "desireThreshold": 35,
       "globalCooldownMinutes": 35,
       "maxEncountersPerHour": 1,
       "warmupMinutes": 25

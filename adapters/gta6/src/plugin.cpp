@@ -70,11 +70,38 @@ constexpr const char* kNativeLibrary = "Vendetta.Native.so";
 #endif
 
 // ---------------------------------------------------------------------------------------------------------------
-// Log
+// Log. Calls from the core thread are queued and flushed on the game/simulator fibers so shvi_sim's
+// unsynchronized log vector is never written from two threads at once.
+
+std::mutex g_logMutex;
+std::deque<std::string> g_pendingLogs;
 
 void Log(const std::string& text) {
     std::string line = "vendetta: " + text;
     shvi::api()->log(line.c_str());
+}
+
+void QueueLog(const std::string& text) {
+    std::lock_guard lock(g_logMutex);
+    g_pendingLogs.push_back("vendetta: " + text);
+}
+
+void QueueLogF(const char* fmt, ...) {
+    char buf[700];
+    va_list args;
+    va_start(args, fmt);
+    std::vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    QueueLog(buf);
+}
+
+void FlushLogs() {
+    std::deque<std::string> pending;
+    {
+        std::lock_guard lock(g_logMutex);
+        pending.swap(g_pendingLogs);
+    }
+    for (const std::string& line : pending) shvi::api()->log(line.c_str());
 }
 
 void LogF(const char* fmt, ...) {
@@ -103,7 +130,8 @@ long long ElapsedMs(Clock::time_point since) {
 struct Optional {
     bool year = false, month = false, safeCoord = false, sphereVisible = false, camRot = false, flee = false,
          wander = false, inWater = false, inAir = false, damagedBy = false, inCombat = false, armed = false,
-         accuracy = false, maxHealth = false, setHealth = false, invincible = false, keep = false, camera = false;
+         accuracy = false, maxHealth = false, setHealth = false, invincible = false, isPed = false,
+         keep = false, camera = false;
 };
 Optional g_has;
 
@@ -127,7 +155,8 @@ void CheckNatives() {
                           {"SET_PED_ACCURACY", &g_has.accuracy},
                           {"SET_ENTITY_MAX_HEALTH", &g_has.maxHealth},
                           {"SET_ENTITY_HEALTH", &g_has.setHealth},
-                          {"SET_ENTITY_INVINCIBLE", &g_has.invincible}};
+                          {"SET_ENTITY_INVINCIBLE", &g_has.invincible},
+                          {"IS_ENTITY_A_PED", &g_has.isPed}};
     std::string missing;
     for (const Item& item : items) {
         *item.flag = shvi::native_exists(item.name);
@@ -197,6 +226,7 @@ void Forget(std::int64_t id) {
 // unload), the watch fiber gives it back.
 std::atomic<bool> g_playerInvincible{false};
 std::atomic<long long> g_nowMs{0};  // the watch fiber's play time (Reader::now), for the command fiber
+std::atomic<bool> g_coreStarted{false};
 std::atomic<bool> g_coreRunning{false};
 // The in-game test's own script camera (VD_CMD_FILM) is not a cutscene: while it renders, and for a second after,
 // the snapshot does not say VD_CAMERA_SCRIPTED (the first run, 2026-12-17, abandoned the encounter for "story").
@@ -399,11 +429,13 @@ void ReadWorld(Reader& r) {
         flags |= VD_PLAYER_DEAD;
         s.death_cause = N::PED::GET_PED_CAUSE_OF_DEATH(player);
         const shvi_entity_ref killer = N::PED::GET_PED_SOURCE_OF_DEATH(player);
-        s.killer = Valid(killer) && !Same(killer, player) ? IdOf(killer) : 0;
-        if (s.killer > 0 && !g_followed.count(s.killer)) {
-            Followed& f = g_followed[s.killer];
-            f.ref = killer;
-            f.lastFlagMs = r.now;
+        if (Valid(killer) && !Same(killer, player) && (!g_has.isPed || N::ENTITY::IS_ENTITY_A_PED(killer))) {
+            s.killer = IdOf(killer);
+            if (!g_followed.count(s.killer)) {
+                Followed& f = g_followed[s.killer];
+                f.ref = killer;
+                f.lastFlagMs = r.now;
+            }
         }
     }
     if (N::PLAYER::IS_PLAYER_BEING_ARRESTED(player, false)) flags |= VD_PLAYER_ARRESTED;
@@ -505,15 +537,24 @@ using AddSubtitleFn = int (*)(void*, std::uint32_t, const char*);
 
 bool CodeMatches(const std::uint8_t* base, std::size_t size, std::size_t offset, const char* hex) {
     std::size_t length = 0;
-    for (const char* q = hex; *q; ++q)
-        if (*q != ' ' && (q == hex || q[-1] == ' ')) ++length;
-    if (!base || offset + length > size) return false;
+    for (const char* q = hex; *q;) {
+        while (*q == ' ') ++q;
+        if (!*q) break;
+        if (q[0] == '?' && q[1] != '?') return false;
+        if (q[0] != '?' && (!q[1] || q[1] == ' ')) return false;
+        ++length;
+        q += 2;
+    }
+    if (!base || offset > size || length > size - offset) return false;
     const std::uint8_t* at = base + offset;
 #if defined(_WIN32)
     MEMORY_BASIC_INFORMATION mi{};
     if (!VirtualQuery(at, &mi, sizeof mi) || mi.State != MEM_COMMIT ||
+        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0 ||
         !(mi.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
         return false;
+    const auto* regionEnd = static_cast<const std::uint8_t*>(mi.BaseAddress) + mi.RegionSize;
+    if (at + length > regionEnd) return false;
 #endif
     for (const char* q = hex; *q;) {
         while (*q == ' ') ++q;
@@ -554,12 +595,14 @@ int GameSubtitle(const char* utf8, std::uint32_t ms) {
 }
 
 struct Subtitle {
+    std::uint64_t seq;
     std::string text;
     std::int32_t ms;
     Clock::time_point queued;
 };
 std::mutex g_subMutex;
 std::deque<Subtitle> g_subtitles;
+std::uint64_t g_subSeq = 0;
 Clock::time_point g_subUntil{};
 
 // One line at a time, each for its own duration. A line the engine cannot show within 2 s becomes a message.
@@ -576,7 +619,7 @@ void ShowSubtitles() {
     if (rc == -1 && Clock::now() - s.queued < std::chrono::seconds(2)) return;  // try again on the next pass
     {
         std::lock_guard lock(g_subMutex);
-        if (!g_subtitles.empty()) g_subtitles.pop_front();
+        if (!g_subtitles.empty() && g_subtitles.front().seq == s.seq) g_subtitles.pop_front();
     }
     if (rc == 1) {
         g_subUntil = Clock::now() + std::chrono::milliseconds(ms + 300);
@@ -593,6 +636,7 @@ void WatchFiber(void*) {
     for (;;) {
         shvi::wait(250);
         if (g_stop.load()) return;
+        FlushLogs();
         if (shvi::api()->is_blocked()) continue;
         if (g_playerInvincible.load() && !g_coreRunning.load()) SetPlayerInvincible(false);
         ReadWorld(r);
@@ -745,6 +789,11 @@ int Hide(const vd_command& c) {
     if (!RefOf(c.ped, ped)) return VD_E_UNKNOWN_PED;
     Followed& f = g_followed[c.ped];
     if (!f.kept) return VD_E_FAILED;
+    if (N::ENTITY::IS_ENTITY_DEAD(ped)) {
+        f.hidePending = false;
+        f.kept = false;
+        return VD_E_FAILED;
+    }
     f.hideAt = N::Vec3{c.x, c.y, c.z, 0.0f};
     f.hidePending = true;
     if (f.missionDone) HideNow(c.ped, f);  // otherwise on the owner tick that makes it a mission entity
@@ -786,6 +835,11 @@ void RunKeeps() {
     if (!waiting || shvi::script_owner_tick() != SHVI_OK) return;
     for (auto& [id, f] : g_followed) {
         if (!f.kept || f.missionDone || !Valid(f.ref) || !N::ENTITY::DOES_ENTITY_EXIST(f.ref)) continue;
+        if (N::ENTITY::IS_ENTITY_DEAD(f.ref)) {
+            f.hidePending = false;
+            f.kept = false;
+            continue;
+        }
         N::ENTITY::SET_ENTITY_AS_MISSION_ENTITY(f.ref, true, true);
         f.missionDone = true;
         LogF("ped %lld is now a mission entity", static_cast<long long>(id));
@@ -915,8 +969,13 @@ int Run(Job& job) {
     switch (c.kind) {
         case VD_CMD_FIND_SPAWN:
             return FindSpawn(c, job.result);
-        case VD_CMD_IS_SAFE:
+        case VD_CMD_IS_SAFE: {
+            const shvi_entity_ref player = N::PLAYER::PLAYER_PED_ID();
+            if (!Valid(player)) return VD_E_FAILED;
+            if (g_has.sphereVisible && N::CAM::IS_SPHERE_VISIBLE(N::Vec3{c.x, c.y, c.z, 0.0f}, 1.5f))
+                return VD_E_FAILED;
             return VD_OK;
+        }
         case VD_CMD_SPAWN:
             return Spawn(c, job.result, true);
         case VD_CMD_SPAWN_AMBIENT:
@@ -988,7 +1047,9 @@ void CommandFiber(void*) {
         shvi::wait(0);
         if (g_simulated) std::this_thread::sleep_for(std::chrono::milliseconds(20));
         if (g_stop.load()) return;
+        FlushLogs();
         if (shvi::api()->is_blocked()) continue;
+        if ((g_film.on || g_film.pending) && g_coreStarted.load() && !g_coreRunning.load()) EndFilm("core stopped");
         for (;;) {
             std::shared_ptr<Job> job;
             {
@@ -1003,7 +1064,8 @@ void CommandFiber(void*) {
                 std::lock_guard lock(g_jobMutex);
                 job->status = status;
                 job->done = true;
-                orphan = job->abandoned && job->cmd.kind == VD_CMD_SPAWN && status == VD_OK;
+                orphan = job->abandoned && (job->cmd.kind == VD_CMD_SPAWN || job->cmd.kind == VD_CMD_SPAWN_AMBIENT) &&
+                         status == VD_OK;
             }
             g_jobDone.notify_all();
             if (orphan) {
@@ -1020,11 +1082,11 @@ void CommandFiber(void*) {
 // ---------------------------------------------------------------------------------------------------------------
 // Table given to the core (called from its thread)
 
-void HostLog(const char* text) { Log(text ? text : ""); }
+void HostLog(const char* text) { QueueLog(text ? text : ""); }
 
 void HostNotify(const char* text, std::int32_t ms) {
     if (!text || !*text) return;
-    Log(std::string("message: ") + text);
+    QueueLog(std::string("message: ") + text);
     std::lock_guard lock(g_msgMutex);
     if (g_messages.size() >= 8) g_messages.pop_front();  // an overflowing queue keeps the most recent
     g_messages.push_back(Message{text, ms});
@@ -1032,14 +1094,14 @@ void HostNotify(const char* text, std::int32_t ms) {
 
 void HostSubtitle(const char* text, std::int32_t ms) {
     if (!text || !*text) return;
-    Log(std::string("subtitle: ") + text);
+    QueueLog(std::string("subtitle: ") + text);
     std::lock_guard lock(g_subMutex);
     if (g_subtitles.size() >= 4) g_subtitles.pop_front();  // an old line is no longer worth saying
-    g_subtitles.push_back(Subtitle{text, ms, Clock::now()});
+    g_subtitles.push_back(Subtitle{++g_subSeq, text, ms, Clock::now()});
 }
 
 std::int32_t HostSnapshot(vd_snapshot* out, vd_ped* peds, std::int32_t maxPeds) {
-    if (!out) return -1;
+    if (!out || out->size < sizeof(vd_snapshot) || maxPeds < 0) return -1;
     std::lock_guard lock(g_snapMutex);
     if (!g_haveSnap) return -1;
     *out = g_snap;
@@ -1091,9 +1153,10 @@ std::string PluginFolder() {
         return {};
     wchar_t path[MAX_PATH * 4];
     const DWORD len = GetModuleFileNameW(module, path, static_cast<DWORD>(std::size(path)));
-    if (len == 0) return {};
+    if (len == 0 || len >= std::size(path)) return {};
     std::wstring w(path, len);
-    w = w.substr(0, w.find_last_of(L"\\/"));
+    const std::size_t slash = w.find_last_of(L"\\/");
+    w = slash == std::wstring::npos ? L"." : w.substr(0, slash);
     const int bytes = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
     std::string utf8(static_cast<std::size_t>(bytes > 0 ? bytes - 1 : 0), '\0');
     if (bytes > 1) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, utf8.data(), bytes, nullptr, nullptr);
@@ -1139,14 +1202,14 @@ void CoreThread() {
     void* lib = LoadNative(path, error);
     int rc = -100;
     if (!lib) {
-        Log("core not found: " + path + " (" + error + ")");
-        shvi::notify("Vendetta : Vendetta.Native introuvable (voir shvi.log)", 8000);
+        QueueLog("core not found: " + path + " (" + error + ")");
+        HostNotify("Vendetta : Vendetta.Native introuvable (voir shvi.log)", 8000);
     } else {
         auto version = reinterpret_cast<vd_abi_version_fn>(Symbol(lib, "vd_abi_version"));
         auto run = reinterpret_cast<vd_run_fn>(Symbol(lib, "vd_run"));
         if (!version || !run || version() != VD_ABI_VERSION) {
-            LogF("core incompatible (interface %u, expected %u)", version ? version() : 0u, VD_ABI_VERSION);
-            shvi::notify("Vendetta : version du cœur incompatible avec le plugin", 8000);
+            QueueLogF("core incompatible (interface %u, expected %u)", version ? version() : 0u, VD_ABI_VERSION);
+            HostNotify("Vendetta : version du cœur incompatible avec le plugin", 8000);
         } else {
             vd_host host{};
             host.size = sizeof(vd_host);
@@ -1159,10 +1222,11 @@ void CoreThread() {
             host.command = HostCommand;
             host.should_stop = HostShouldStop;
             host.subtitle = HostSubtitle;
+            g_coreStarted = true;
             g_coreRunning = true;
             rc = run(&host);
             g_coreRunning = false;
-            LogF("core stopped (code %d)", rc);
+            QueueLogF("core stopped (code %d)", rc);
         }
         // The library stays loaded: unloading a .NET runtime is not supported.
     }
@@ -1190,7 +1254,12 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
         return SHVI_OK;
     }
     g_simulated = simulated;
-    g_folder = PluginFolder() + "/vendetta";
+    const std::string baseFolder = PluginFolder();
+    if (baseFolder.empty()) {
+        Log("plugin folder could not be determined: Vendetta stays idle");
+        return SHVI_OK;
+    }
+    g_folder = baseFolder + "/vendetta";
     g_dataDir = g_folder + "/data";
     g_saveDir = g_folder + "/saves";
     a->keyboard_register(OnKey, nullptr);
@@ -1202,15 +1271,27 @@ extern "C" SHVI_PLUGIN_EXPORT int shvi_plugin_load(const shvi_api* a) {
 }
 
 extern "C" SHVI_PLUGIN_EXPORT void shvi_plugin_unload(void) {
-    g_stop = true;
-    g_jobDone.notify_all();
-    if (!g_core.joinable()) return;
-    std::unique_lock lock(g_coreMutex);
-    if (g_coreDone.wait_for(lock, std::chrono::seconds(5), [] { return g_coreFinished; })) {
-        lock.unlock();
-        g_core.join();
-    } else {
-        lock.unlock();
-        g_core.detach();
+    {
+        std::lock_guard lock(g_jobMutex);
+        g_stop = true;
     }
+    g_jobDone.notify_all();
+    if (g_core.joinable()) {
+        std::unique_lock lock(g_coreMutex);
+        if (g_coreDone.wait_for(lock, std::chrono::seconds(5), [] { return g_coreFinished; })) {
+            lock.unlock();
+            g_core.join();
+        } else {
+            lock.unlock();
+#if defined(_WIN32)
+            // Keep the module mapped so the still-running core thread never returns into unmapped memory.
+            HMODULE pinned = nullptr;
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                               reinterpret_cast<LPCWSTR>(SHVI_THIS_MODULE), &pinned);
+#endif
+            Log("core thread did not stop in 5 s: detaching");
+            g_core.detach();
+        }
+    }
+    FlushLogs();
 }

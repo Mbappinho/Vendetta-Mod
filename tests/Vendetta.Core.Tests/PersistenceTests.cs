@@ -158,6 +158,40 @@ public sealed class PersistenceTests : IDisposable
     }
 
     [Fact]
+    public void Null_world_sections_and_huge_schema_versions_are_rejected_as_corrupt()
+    {
+        var serializer = new SaveSerializer();
+        JObject root = JObject.Parse(serializer.Serialize(FileFor(PlayedEngine(3UL, hours: 0.5))));
+        root["world"]!["factions"] = null;
+        Assert.Equal(LoadStatus.Corrupt, serializer.Deserialize(root.ToString()).Status);
+
+        JObject huge = JObject.Parse(serializer.Serialize(FileFor(PlayedEngine(3UL, hours: 0.5))));
+        huge["schemaVersion"] = 9999999999999999999L;
+        Assert.Equal(LoadStatus.Corrupt, serializer.Deserialize(huge.ToString()).Status);
+        Assert.Null(SaveSerializer.PeekVersion(huge.ToString()));
+    }
+
+    [Fact]
+    public void Save_round_trip_is_identical_under_french_culture()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+            var serializer = new SaveSerializer();
+            VendettaEngine engine = PlayedEngine(1234UL);
+            string first = serializer.Serialize(FileFor(engine));
+            LoadResult loaded = serializer.Deserialize(first);
+            Assert.Equal(LoadStatus.Loaded, loaded.Status);
+            Assert.Equal(first, serializer.Serialize(loaded.File!));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
     public void Duplicate_rival_ids_are_reported_as_corrupt()
     {
         var serializer = new SaveSerializer();
@@ -218,6 +252,8 @@ public sealed class PersistenceTests : IDisposable
     [InlineData("../../evil", "______evil")]
     [InlineData("slot 3", "slot_3")]
     [InlineData("///", "default")]
+    [InlineData("CON", "_CON")]
+    [InlineData("nul", "_nul")]
     public void Slot_keys_become_safe_file_names(string? slot, string expected)
     {
         Assert.Equal(expected, SaveStore.SanitizeSlot(slot));
@@ -460,5 +496,39 @@ public sealed class PersistenceTests : IDisposable
         Assert.NotEmpty(bridge.Peds);
         Assert.True(host.Shutdown(bridge, TimeSpan.FromSeconds(5)));
         Assert.Empty(bridge.Peds);
+    }
+
+    [Fact]
+    public void Async_save_is_flushed_before_loading_the_same_slot()
+    {
+        var host = new VendettaHost(Data, Balance, new SaveStore(_folder), "gta6", () => 77UL);
+        var bridge = new FakeGameBridge { Day = 3 };
+        host.Start(bridge, "slot1");
+        TestRivals.Add(host.Engine!.Data, host.Engine.Balance, host.Engine.Registry, Kings, 1, 42, 60, 0);
+        int expectedCount = host.Engine.State.Rivals.Count;
+
+        host.Save(bridge, "slot1");
+        bridge.Push(new GameLoaded { SlotKey = "slot1" });
+        host.Update(bridge);
+
+        Assert.Equal(expectedCount, host.Engine!.State.Rivals.Count);
+        Assert.Contains(host.Engine.State.Rivals, r => r.Renown == 42);
+    }
+
+    [Fact]
+    public void Older_save_notice_uses_the_new_day_offset()
+    {
+        VendettaHost host = NewHost();
+        var bridge = new FakeGameBridge { Day = 20 };
+        host.Start(bridge, "slot1");
+        host.Update(bridge);
+        host.Save(bridge);
+
+        VendettaHost later = NewHost();
+        later.Start(new FakeGameBridge { Day = 5 }, "slot1");
+        PersistenceNotice notice = later.DrainOutbox().OfType<PersistenceNotice>().Single(n => n.Kind == NoticeKind.OlderGameSave);
+
+        Assert.Equal(15, later.DayOffset);
+        Assert.Equal(20, notice.At.Day);
     }
 }

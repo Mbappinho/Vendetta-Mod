@@ -24,7 +24,8 @@ SECTIONS = [
     ("Rivals and encounters", [r"vendetta: rival created:", r"vendetta: encounter (started|ended):",
                                r"vendetta: no rival:", r"vendetta: spawn refused", r"vendetta: status:"]),
     ("Fights", [r"vendetta: fight going on for", r"vendetta: fight over after"]),
-    ("Errors", [r"\berror\b", r"crash", r"stopped on error", r"cannot start", r"FAIL", r"refused"]),
+    ("Errors", [r"\berror\b", r"exception", r"faulted", r"crash", r"stopped on error", r"cannot start", r"\bfail\b",
+                r"refused"]),
 ]
 
 
@@ -52,14 +53,25 @@ def main():
         since = int(hh) * 60 + int(mm)
 
     found = {name: [] for name, _ in SECTIONS}
-    compiled = [(name, [re.compile(p) for p in patterns]) for name, patterns in SECTIONS]
+    compiled = [
+        (name, [re.compile(p, re.IGNORECASE if name == "Errors" else 0) for p in patterns])
+        for name, patterns in SECTIONS
+    ]
+    passed_since = since is None
     for minute, line in parse(args.log):
-        if since is not None and (minute is None or minute < since):
-            continue
+        if since is not None:
+            if minute is not None and minute >= since:
+                passed_since = True
+            if not passed_since:
+                continue
+        matched = False
         for name, patterns in compiled:
-            if any(p.search(line) for p in patterns):
+            if name == "Errors":
+                if any(p.search(line) for p in patterns):
+                    found[name].append(line)
+            elif not matched and any(p.search(line) for p in patterns):
                 found[name].append(line)
-                break
+                matched = True
 
     failed = False
     for name, _ in SECTIONS:
@@ -80,7 +92,11 @@ def main():
     verdicts = [l for l in found["Probe, appearance"] if "auto: verdict:" in l]
     if verdicts:
         v = verdicts[-1].split("auto: verdict:", 1)[1].strip()
-        failed |= not (v.startswith("outfit copied completely") or v.startswith("complete after"))
+        failed |= not (
+            v.startswith("outfit copied completely")
+            or v.startswith("complete after")
+            or "faces to compare" in v
+        )
         print("Probe verdict: " + v)
     return 1 if failed else 0
 

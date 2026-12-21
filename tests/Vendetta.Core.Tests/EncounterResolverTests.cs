@@ -134,4 +134,31 @@ public class EncounterResolverTests
         Assert.Null(f.Resolver.RevealTrait(rival));
         Assert.Equal(rival.Traits.OrderBy(t => t), rival.RevealedTraits.OrderBy(t => t));
     }
+
+    [Fact]
+    public void Defeating_a_lieutenant_gives_the_boss_a_grudge()
+    {
+        var f = new SimulationFixture();
+        Rival boss = f.AddRival(Kings, 3, hateP1: 0);
+        Rival lieutenant = f.AddRival(Kings, 2, hateP1: 50);
+
+        Assert.Equal(EncounterOutcome.RivalKilled, f.Resolver.RivalDied(lieutenant, 5, ProtagonistSlot.P1, DamageCause.Bullet, null, null));
+
+        Assert.True(boss.Hate.P1 >= f.Balance.InitialHate * 0.5);
+        Assert.Contains(boss.Memory, m => m.Kind == MemoryKind.Fought && m.Detail == "lieutenant:" + lieutenant.Id);
+    }
+
+    [Fact]
+    public void An_unscathed_surviving_rival_stays_active_with_cooldown()
+    {
+        var f = new SimulationFixture();
+        Rival rival = f.AddRival(Kings, 1, hateP1: 60);
+
+        EncounterOutcome outcome = f.Resolver.RivalSurvived(rival, 5, ProtagonistSlot.P1, new CombatParticipant { Outcome = CombatOutcome.Alive, HealthRatio = 1.0f }, null, null);
+
+        Assert.Equal(EncounterOutcome.RivalSurvived, outcome);
+        Assert.Equal(RivalStatus.Active, rival.Status);
+        Assert.Equal(5 + f.Data.Faction(Kings)!.RankAt(1).ReturnCooldownDays, rival.AvailableFromDay);
+        Assert.Empty(rival.Scars);
+    }
 }

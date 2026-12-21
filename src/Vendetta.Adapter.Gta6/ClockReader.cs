@@ -18,6 +18,8 @@ public sealed class ClockReader
 
     private readonly int _gameMinutesPerDay;
     private bool _monthFromOne;
+    private bool _hasValidDate;
+    private int _lastValidDay;
     private int _lastMinuteOfDay = -1;
     private long _sessionMinutes;
 
@@ -50,6 +52,15 @@ public sealed class ClockReader
         {
             SessionOnly = false;
             minutes = (DaysSinceEpoch(snapshot.Year, snapshot.Month, snapshot.DayOfMonth) * 1440L) + minuteOfDay;
+            _hasValidDate = true;
+            _lastValidDay = (int)Math.Max(0, Math.Min(int.MaxValue, minutes / _gameMinutesPerDay));
+            return new GameClock(_lastValidDay, minuteOfDay, snapshot.RealMilliseconds);
+        }
+        else if (_hasValidDate)
+        {
+            // Hold the last valid calendar day across a transient snapshot without a date.
+            SessionOnly = false;
+            return new GameClock(_lastValidDay, minuteOfDay, snapshot.RealMilliseconds);
         }
         else
         {

@@ -17,9 +17,9 @@ public static class DataValidator
     public static IReadOnlyList<string> Validate(GameData data)
     {
         var errors = new List<string>();
-        BalanceSettings? balance = ValidateBalance(data.Balance, errors);
-        ValidateFactions(data.Factions, balance, errors);
-        ValidateTraits(data.Traits, balance, errors);
+        IReadOnlyList<(string Name, BalanceSettings Settings)> presets = ValidateBalance(data.Balance, errors);
+        ValidateFactions(data.Factions, presets, errors);
+        ValidateTraits(data.Traits, presets, errors);
         ValidateNames(data.Names, data.Factions, errors);
         ValidateTaunts(data.Taunts, data.Traits, errors);
         return errors;
@@ -36,7 +36,7 @@ public static class DataValidator
             errors.Add(name + ": repeatGap must be between 0 and 100.");
         }
 
-        if (file.HurtHealth <= 0 || file.HurtHealth >= 1)
+        if (IsInvalidNumber(file.HurtHealth) || file.HurtHealth <= 0 || file.HurtHealth >= 1)
         {
             errors.Add(name + ": hurtHealth must be between 0 and 1 (excluded).");
         }
@@ -82,13 +82,14 @@ public static class DataValidator
         }
     }
 
-    private static BalanceSettings? ValidateBalance(BalanceFile file, List<string> errors)
+    private static IReadOnlyList<(string Name, BalanceSettings Settings)> ValidateBalance(BalanceFile file, List<string> errors)
     {
+        var resolved = new List<(string Name, BalanceSettings Settings)>();
         CheckSchema(DataLoader.BalanceFileName, file.SchemaVersion, errors);
         if (!file.Presets.ContainsKey(BalanceFile.BasePreset))
         {
             errors.Add("balance.json: the \"normal\" preset is required.");
-            return null;
+            return resolved;
         }
 
         if (!file.Presets.ContainsKey(file.DefaultPreset))
@@ -96,7 +97,6 @@ public static class DataValidator
             errors.Add("balance.json: defaultPreset \"" + file.DefaultPreset + "\" does not exist.");
         }
 
-        BalanceSettings? defaults = null;
         foreach (string name in file.Presets.Keys.OrderBy(k => k, StringComparer.Ordinal))
         {
             BalanceSettings settings;
@@ -111,13 +111,10 @@ public static class DataValidator
             }
 
             CheckSettings(name, settings, errors);
-            if (string.Equals(name, file.DefaultPreset, StringComparison.Ordinal))
-            {
-                defaults = settings;
-            }
+            resolved.Add((name, settings));
         }
 
-        return defaults;
+        return resolved;
     }
 
     private static void CheckSettings(string preset, BalanceSettings s, List<string> errors)
@@ -128,7 +125,7 @@ public static class DataValidator
         CheckProbability(where, nameof(s.PlayerKillerChance), s.PlayerKillerChance, errors);
         CheckProbability(where, nameof(s.EscapeChance), s.EscapeChance, errors);
         CheckProbability(where, nameof(s.NearlyFullFactionMultiplier), s.NearlyFullFactionMultiplier, errors);
-        if (s.EmptyFactionMultiplier < s.NearlyFullFactionMultiplier || s.EmptyFactionMultiplier > 3.0)
+        if (IsInvalidNumber(s.EmptyFactionMultiplier) || s.EmptyFactionMultiplier < s.NearlyFullFactionMultiplier || s.EmptyFactionMultiplier > 3.0)
         {
             errors.Add(where + "emptyFactionMultiplier must be between nearlyFullFactionMultiplier and 3.");
         }
@@ -139,7 +136,7 @@ public static class DataValidator
         CheckProbability(where, nameof(s.BaseCheatDeathChance), s.BaseCheatDeathChance, errors);
         CheckProbability(where, nameof(s.RetireMinFactionShare), s.RetireMinFactionShare, errors);
 
-        if (s.RealMinutesPerGameDay <= 0)
+        if (IsInvalidNumber(s.RealMinutesPerGameDay) || s.RealMinutesPerGameDay <= 0)
         {
             errors.Add(where + "realMinutesPerGameDay must be positive.");
         }
@@ -159,9 +156,54 @@ public static class DataValidator
             errors.Add(where + "genesis caps must satisfy 1 <= maxGenesisPerEncounter <= maxGenesisPerDay.");
         }
 
+        if (s.MaxActiveRivals < 1)
+        {
+            errors.Add(where + "maxActiveRivals must be at least 1.");
+        }
+
         if (s.MaxMemoryEntries < 2)
         {
             errors.Add(where + "maxMemoryEntries must be at least 2.");
+        }
+
+        if (s.MaxScars < 0)
+        {
+            errors.Add(where + "maxScars cannot be negative.");
+        }
+
+        if (s.TraitsForSoldier < 0)
+        {
+            errors.Add(where + "traitsForSoldier cannot be negative.");
+        }
+
+        if (IsInvalidNumber(s.InitialHate) || s.InitialHate < 0)
+        {
+            errors.Add(where + "initialHate cannot be negative.");
+        }
+
+        if (IsInvalidNumber(s.HateDecayPerDay) || s.HateDecayPerDay < 0)
+        {
+            errors.Add(where + "hateDecayPerDay cannot be negative.");
+        }
+
+        if (IsInvalidNumber(s.DesireThreshold) || s.DesireThreshold <= 0)
+        {
+            errors.Add(where + "desireThreshold must be positive.");
+        }
+
+        if (IsInvalidNumber(s.ReadinessRampDays) || s.ReadinessRampDays <= 0)
+        {
+            errors.Add(where + "readinessRampDays must be positive.");
+        }
+
+        if (s.MaxCatchUpDays < 1)
+        {
+            errors.Add(where + "maxCatchUpDays must be at least 1.");
+        }
+
+        if (IsInvalidNumber(s.WarmupMinutes) || s.WarmupMinutes < 0 || IsInvalidNumber(s.GlobalCooldownMinutes) || s.GlobalCooldownMinutes < 0)
+        {
+            errors.Add(where + "warmupMinutes and globalCooldownMinutes cannot be negative.");
         }
 
         if (s.MaxEncountersPerHour < 1)
@@ -174,7 +216,9 @@ public static class DataValidator
             errors.Add(where + "woundedDaysMin and woundedDaysMax are inconsistent.");
         }
 
-        if (s.MinSpawnDistance <= 0 || s.HuntMinDistance > s.HuntMaxDistance || s.MinSpawnDistance > s.AmbushMaxDistance)
+        if (IsInvalidNumber(s.MinSpawnDistance) || IsInvalidNumber(s.AmbushMaxDistance)
+            || IsInvalidNumber(s.HuntMinDistance) || IsInvalidNumber(s.HuntMaxDistance)
+            || s.MinSpawnDistance <= 0 || s.HuntMinDistance > s.HuntMaxDistance || s.MinSpawnDistance > s.AmbushMaxDistance)
         {
             errors.Add(where + "spawn distances are inconsistent.");
         }
@@ -184,26 +228,30 @@ public static class DataValidator
             errors.Add(where + "maxModPeds must be at least 1.");
         }
 
-        if (s.ContactDistance <= 0 || s.IntroCardDistance <= 0 || s.AbandonDistance <= s.ContactDistance)
+        if (IsInvalidNumber(s.ContactDistance) || IsInvalidNumber(s.IntroCardDistance) || IsInvalidNumber(s.AbandonDistance)
+            || s.ContactDistance <= 0 || s.IntroCardDistance <= 0 || s.AbandonDistance <= s.ContactDistance)
         {
             errors.Add(where + "contactDistance, introCardDistance and abandonDistance are inconsistent.");
         }
 
-        if (s.RecentEncounterWindow < 0 || s.MaxRecentAppearances < 1 || s.SpawnRetryLimit < 1 || s.DirectorIntervalSeconds <= 0)
+        if (s.RecentEncounterWindow < 0 || s.MaxRecentAppearances < 1 || s.SpawnRetryLimit < 1
+            || IsInvalidNumber(s.DirectorIntervalSeconds) || s.DirectorIntervalSeconds <= 0)
         {
             errors.Add(where + "director settings are inconsistent.");
         }
     }
 
+    private static bool IsInvalidNumber(double value) => double.IsNaN(value) || double.IsInfinity(value);
+
     private static void CheckProbability(string where, string name, double value, List<string> errors)
     {
-        if (double.IsNaN(value) || value < 0.0 || value > 1.0)
+        if (IsInvalidNumber(value) || value < 0.0 || value > 1.0)
         {
             errors.Add(where + char.ToLowerInvariant(name[0]) + name.Substring(1) + " must be between 0 and 1.");
         }
     }
 
-    private static void ValidateFactions(FactionFile file, BalanceSettings? balance, List<string> errors)
+    private static void ValidateFactions(FactionFile file, IReadOnlyList<(string Name, BalanceSettings Settings)> presets, List<string> errors)
     {
         CheckSchema(DataLoader.FactionsFile, file.SchemaVersion, errors);
         if (!file.Factions.Any(f => f.Kind == RivalKind.Gang))
@@ -241,9 +289,13 @@ public static class DataValidator
             totalCapacity += faction.Capacity;
         }
 
-        if (balance != null && totalCapacity > balance.MaxActiveRivals)
+        foreach ((string presetName, BalanceSettings balance) in presets)
         {
-            errors.Add("factions.json: the factions hold " + totalCapacity + " rivals, more than maxActiveRivals (" + balance.MaxActiveRivals + ").");
+            if (totalCapacity > balance.MaxActiveRivals)
+            {
+                errors.Add("factions.json: preset \"" + presetName + "\" allows " + balance.MaxActiveRivals
+                    + " rivals, but the factions hold " + totalCapacity + ", more than maxActiveRivals (" + balance.MaxActiveRivals + ").");
+            }
         }
     }
 
@@ -312,7 +364,7 @@ public static class DataValidator
         }
     }
 
-    private static void ValidateTraits(TraitFile file, BalanceSettings? balance, List<string> errors)
+    private static void ValidateTraits(TraitFile file, IReadOnlyList<(string Name, BalanceSettings Settings)> presets, List<string> errors)
     {
         CheckSchema(DataLoader.TraitsFile, file.SchemaVersion, errors);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -344,26 +396,21 @@ public static class DataValidator
 
             foreach (string kind in trait.AllowedKinds)
             {
-                if (!Enum.TryParse(kind, ignoreCase: false, out RivalKind _))
+                if (!Enum.TryParse(kind, ignoreCase: false, out RivalKind parsedKind) || !Enum.IsDefined(typeof(RivalKind), parsedKind))
                 {
                     errors.Add(where + "unknown kind \"" + kind + "\" in allowedKinds.");
                 }
             }
 
-            if (trait.Weight < 0)
+            if (IsInvalidNumber(trait.Weight) || trait.Weight < 0)
             {
                 errors.Add(where + "weight cannot be negative.");
             }
 
-            if (trait.Effects.CheatDeathChance < 0 || trait.Effects.CheatDeathChance > 1)
+            if (IsInvalidNumber(trait.Effects.CheatDeathChance) || trait.Effects.CheatDeathChance < 0 || trait.Effects.CheatDeathChance > 1)
             {
                 errors.Add(where + "cheatDeathChance must be between 0 and 1.");
             }
-        }
-
-        if (balance == null)
-        {
-            return;
         }
 
         foreach (RivalKind kind in new[] { RivalKind.Gang, RivalKind.Police })
@@ -373,9 +420,13 @@ public static class DataValidator
                 .Select(t => t.Group)
                 .Distinct(StringComparer.Ordinal)
                 .Count();
-            if (groups < balance.TraitsForLieutenantOrAbove)
+            foreach ((string presetName, BalanceSettings balance) in presets)
             {
-                errors.Add("traits.json: only " + groups + " trait groups can be drawn for " + kind + ", " + balance.TraitsForLieutenantOrAbove + " are needed.");
+                if (groups < balance.TraitsForLieutenantOrAbove)
+                {
+                    errors.Add("traits.json: preset \"" + presetName + "\" needs " + balance.TraitsForLieutenantOrAbove
+                        + " trait groups for " + kind + ", only " + groups + " can be drawn.");
+                }
             }
         }
     }

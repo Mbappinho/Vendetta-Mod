@@ -85,7 +85,7 @@ public sealed class Gta6Config
     /// Records what the plugin sees and does to plugins\vendetta\traces (at most 20 MB a session, the last 3
     /// kept), to replay a scene offline.
     /// </summary>
-    public bool RecordTrace { get; set; } = true;
+    public bool RecordTrace { get; set; } = false;
 
     /// <summary>Language of the rivals' lines (taunts.json) and of the trait names on the intro card: "fr" or "en".</summary>
     public string Language { get; set; } = "fr";
@@ -150,14 +150,21 @@ public sealed class Gta6Config
         Check(errors, "maskKits", config.MaskKits);
         Check(errors, "storyScripts", config.StoryScripts);
         Check(errors, "policeGroups", config.PoliceGroups);
-        foreach (KeyValuePair<string, List<string>> pair in config.Characters)
+        if (config.Characters == null)
         {
-            if (pair.Key != "P1" && pair.Key != "P2")
+            errors.Add(FileName + ": characters cannot be null.");
+        }
+        else
+        {
+            foreach (KeyValuePair<string, List<string>> pair in config.Characters)
             {
-                errors.Add(FileName + ": characters only knows P1 and P2, not \"" + pair.Key + "\".");
-            }
+                if (pair.Key != "P1" && pair.Key != "P2")
+                {
+                    errors.Add(FileName + ": characters only knows P1 and P2, not \"" + pair.Key + "\".");
+                }
 
-            Check(errors, "characters." + pair.Key, pair.Value);
+                Check(errors, "characters." + pair.Key, pair.Value);
+            }
         }
 
         if (config.StatusKeyCode == 0)
@@ -259,8 +266,14 @@ public sealed class Gta6Config
         return set;
     }
 
-    private static void Check(List<string> errors, string field, List<string> values)
+    private static void Check(List<string> errors, string field, List<string>? values)
     {
+        if (values == null)
+        {
+            errors.Add(FileName + ": " + field + " cannot be null.");
+            return;
+        }
+
         foreach (string value in values)
         {
             if (!ParseHash(value).HasValue)

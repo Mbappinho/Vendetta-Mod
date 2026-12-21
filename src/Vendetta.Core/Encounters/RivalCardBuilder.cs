@@ -52,6 +52,14 @@ public sealed class RivalCardBuilder
             return traitId;
         }
 
-        return trait.Name.TryGetValue(Language, out string? name) ? name : (trait.Name.Values.FirstOrDefault() ?? traitId);
+        foreach (var pair in trait.Name)
+        {
+            if (string.Equals(pair.Key, Language, StringComparison.OrdinalIgnoreCase))
+            {
+                return pair.Value;
+            }
+        }
+
+        return trait.Name.Values.FirstOrDefault() ?? traitId;
     }
 }
