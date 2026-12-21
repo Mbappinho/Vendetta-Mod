@@ -13,7 +13,7 @@ A free, single-player mod for **GTA 6**: generic enemies who survive a fight bec
 - **Readable**: you always know who is coming back and why.
 - **Invisible when it should be**: nothing during missions and cutscenes, clean uninstall.
 
-The full design is in [docs/DESIGN.md](docs/DESIGN.md), and what the code actually does is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The full design is in [docs/DESIGN.md](docs/DESIGN.md), what the code actually does is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and planned milestones are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What this repository contains
 
@@ -28,7 +28,7 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), and what the code actual
 | `tests/` | Unit tests for the core and the adapter (xUnit, .NET 8). |
 | `third_party/scripthook-vi` | The ScriptHook VI v0.8.1 SDK (GPL-3.0), used to build the plugin. |
 | `data/` | Factions, traits, names, balancing, rivals' lines and GTA 6 settings in JSON, editable without recompiling. |
-| `docs/` | Install guide, design, architecture and progress. |
+| `docs/` | Install guide, design, architecture, progress and roadmap. |
 
 ## What the mod does in game (0.2.0)
 
@@ -39,7 +39,20 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), and what the code actual
 - Nothing happens during missions, cutscenes or loading screens.
 - An automatic in-game test checks the whole loop on your own setup.
 
-Not yet: map icons, the rival cop in game, street names, voices.
+## Roadmap
+
+Vendetta is built incrementally while keeping all pacing invariants green in `Vendetta.Sim`:
+
+| Phase | Target | Highlights | Progress | Status |
+| --- | --- | --- | --- | --- |
+| **Phase 0** | `v0.2.x` | Reliability, save matching, crash log, full FR/EN data, modular config | `██░░░░░░░░` 22% | 🟢 In progress |
+| **Phase 1** | `v0.3` | Map icons (blips), real street gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% | 🔵 Next |
+| **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, dynamic survival weight, unmasking | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 3** | `v0.5` | In-game rival journal, faction hierarchy view, hunt board | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 4** | `v0.6` | Rival links (kin, bodyguards, feuds), delayed news, adaptation, interrogation | `░░░░░░░░░░` 0% | 🟣 Planned |
+| **Phase 5** | `v1.0+` | JSON encounter cards, live rival clashes, global tension meter | `░░░░░░░░░░` 0% | 🟡 1.0 Target |
+
+> See **[docs/ROADMAP.md](docs/ROADMAP.md)** for the color-coded timeline, architecture layer map, full checklists, non-goals and guidelines for contributors and AI assistants.
 
 ## Build, test, simulate
 
