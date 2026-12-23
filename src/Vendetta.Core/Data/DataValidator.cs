@@ -279,6 +279,9 @@ public static class DataValidator
                 errors.Add(where + "displayName is required.");
             }
 
+            ValidateLocalizedMap(where + "displayNames", faction.DisplayNames, errors);
+            ValidateLocalizedMap(where + "flavors", faction.Flavors, errors);
+
             if (faction.Ranks.Count == 0)
             {
                 errors.Add(where + "at least one rank is required.");
@@ -311,6 +314,8 @@ public static class DataValidator
             {
                 errors.Add(rankWhere + "rank ids must be unique and non-empty.");
             }
+
+            ValidateLocalizedMap(rankWhere + "names", rank.Names, errors);
 
             if (rank.Slots < 1)
             {
@@ -440,6 +445,17 @@ public static class DataValidator
             {
                 errors.Add("names.json, pool \"" + pair.Key + "\": first, last and nicknames must all be non-empty.");
             }
+
+            if (pair.Value.NicknamesByLanguage != null)
+            {
+                foreach (KeyValuePair<string, List<string>> lang in pair.Value.NicknamesByLanguage)
+                {
+                    if (string.IsNullOrWhiteSpace(lang.Key) || lang.Value == null || lang.Value.Count == 0 || lang.Value.Any(string.IsNullOrWhiteSpace))
+                    {
+                        errors.Add("names.json, pool \"" + pair.Key + "\": nicknamesByLanguage." + lang.Key + " must be a non-empty list of non-empty strings.");
+                    }
+                }
+            }
         }
 
         foreach (FactionDefinition faction in factions.Factions)
@@ -455,6 +471,39 @@ public static class DataValidator
             if (combinations < 4L * faction.Capacity)
             {
                 errors.Add("names.json: the pool of \"" + faction.Id + "\" gives only " + combinations + " names, at least " + (4 * faction.Capacity) + " are needed.");
+            }
+
+            if (pool.NicknamesByLanguage != null)
+            {
+                foreach (KeyValuePair<string, List<string>> lang in pool.NicknamesByLanguage)
+                {
+                    if (lang.Value == null || lang.Value.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    long localizedCombinations = (long)pool.First.Count * pool.Last.Count * lang.Value.Count;
+                    if (localizedCombinations < 4L * faction.Capacity)
+                    {
+                        errors.Add("names.json: the pool of \"" + faction.Id + "\" (" + lang.Key + ") gives only " + localizedCombinations + " names, at least " + (4 * faction.Capacity) + " are needed.");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateLocalizedMap(string where, Dictionary<string, string>? values, List<string> errors)
+    {
+        if (values == null)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<string, string> pair in values)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
+            {
+                errors.Add(where + "." + pair.Key + " must be non-empty.");
             }
         }
     }

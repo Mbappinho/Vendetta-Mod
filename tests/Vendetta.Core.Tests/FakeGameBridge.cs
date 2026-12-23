@@ -20,9 +20,11 @@ internal sealed class FakeGameBridge : IGameBridge
 
     public int Day { get; set; } = 10;
 
+    public int MinuteOfDay { get; set; } = 600;
+
     public long RealMilliseconds { get; set; }
 
-    public GameClock Now => new GameClock(Day, 600, RealMilliseconds);
+    public GameClock Now => new GameClock(Day, MinuteOfDay, RealMilliseconds);
 
     public Vec3 PlayerPosition { get; set; } = new Vec3(0f, 0f, 0f);
 

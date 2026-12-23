@@ -37,7 +37,9 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), what the code actually d
 - A gang enemy who survives a fight badly wounded can become a named rival, and keeps their own face: the rival who comes back is the same person.
 - Rivals come back for revenge with an escort, introduced by a card (name, rank, scars, what they hold against you).
 - They talk, in the game's own subtitles, about what you did to them last time, in a tone that matches their traits (French or English).
-- One Vendetta story per game save slot, saved when the game saves.
+- One Vendetta story per game save slot, identified by clock and player position when reloading a save.
+- Complete French (`fr`) and English (`en`) localization for notifications, intro cards, status, traits, ranks, nicknames and taunts.
+- Modular runtime subsystem toggles (`modules` in `gta6.json`) so features can be paused without losing saved state.
 - Nothing happens during missions, cutscenes or loading screens.
 - An automatic in-game test checks the whole loop on your own setup (14 checks).
 
@@ -47,8 +49,8 @@ Vendetta is built incrementally while keeping all pacing invariants green in `Ve
 
 | Phase | Target | Highlights | Progress | Status |
 | --- | --- | --- | --- | --- |
-| **Phase 0** | `v0.2.x` | Reliability, official VISE plugin, save matching, crash log, full FR/EN data, modular config | `███░░░░░░░` 33% | 🟢 In progress |
-| **Phase 1** | `v0.3` | Map icons (blips), real street gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% | 🔵 Next |
+| **Phase 0** | `v0.2.x` | Reliability, official VISE plugin, save matching, crash log, full FR/EN data, modular config | `██████████` 100% | ✅ Done |
+| **Phase 1** | `v0.3` | Map icons (blips), real street gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% | 🟢 Next |
 | **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, dynamic survival weight, unmasking | `░░░░░░░░░░` 0% | 🟣 Planned |
 | **Phase 3** | `v0.5` | In-game rival journal, faction hierarchy view, hunt board | `░░░░░░░░░░` 0% | 🟣 Planned |
 | **Phase 4** | `v0.6` | Rival links (kin, bodyguards, feuds), delayed news, adaptation, interrogation | `░░░░░░░░░░` 0% | 🟣 Planned |

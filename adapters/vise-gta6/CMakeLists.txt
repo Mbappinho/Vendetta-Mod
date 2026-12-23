@@ -73,14 +73,46 @@ if(VENDETTA_NATIVE_DIR)
     COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 400 --frame-ms 50 --key 160:0x76
       --expect " 3 factions, " --expect ": slot default, 2 rivals" --expect "(2 disponibles)"
       --expect "preset normal, ")
+  set_tests_properties(vendetta_vise_sim PROPERTIES RESOURCE_LOCK vendetta_vise_dir)
+
+  add_test(NAME vendetta_vise_missing_required
+    COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 80 --frame-ms 50
+      --missing-native PED::GET_PED_NEARBY_PEDS
+      --expect "natives missing (required): PED::GET_PED_NEARBY_PEDS"
+      --forbid "ready: slot")
+  set_tests_properties(vendetta_vise_missing_required PROPERTIES RESOURCE_LOCK vendetta_vise_dir DEPENDS vendetta_vise_sim)
+
+  add_test(NAME vendetta_vise_missing_optional
+    COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 250 --frame-ms 50
+      --missing-native TASK::TASK_FLEE_PED
+      --expect "natives missing: TASK::TASK_FLEE_PED"
+      --expect ": slot default, 2 rivals")
+  set_tests_properties(vendetta_vise_missing_optional PROPERTIES RESOURCE_LOCK vendetta_vise_dir DEPENDS vendetta_vise_missing_required)
+
+  add_test(NAME vendetta_vise_online_guard
+    COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 80 --frame-ms 50 --online
+      --expect "online session detected"
+      --expect "refuses to start outside single-player"
+      --forbid "ready: slot")
+  set_tests_properties(vendetta_vise_online_guard PROPERTIES RESOURCE_LOCK vendetta_vise_dir DEPENDS vendetta_vise_missing_optional)
+
+  add_test(NAME vendetta_vise_crash_seed
+    COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 80 --frame-ms 50 --simulate-crash)
+  set_tests_properties(vendetta_vise_crash_seed PROPERTIES FIXTURES_SETUP vendetta_vise_crash RESOURCE_LOCK vendetta_vise_dir DEPENDS vendetta_vise_online_guard)
+
+  add_test(NAME vendetta_vise_crash_recovery
+    COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 100 --frame-ms 50
+      --expect "crash-ring: previous session"
+      --expect "did not shut down cleanly")
+  set_tests_properties(vendetta_vise_crash_recovery PROPERTIES FIXTURES_REQUIRED vendetta_vise_crash RESOURCE_LOCK vendetta_vise_dir)
 
   add_test(NAME vendetta_vise_ingame_flag
     COMMAND ${CMAKE_COMMAND} -E touch "$<TARGET_FILE_DIR:vendetta_vise>/vendetta/test.on")
-  set_tests_properties(vendetta_vise_ingame_flag PROPERTIES FIXTURES_SETUP vendetta_vise_ingame DEPENDS vendetta_vise_sim)
+  set_tests_properties(vendetta_vise_ingame_flag PROPERTIES FIXTURES_SETUP vendetta_vise_ingame RESOURCE_LOCK vendetta_vise_dir DEPENDS vendetta_vise_crash_recovery)
   add_test(NAME vendetta_vise_ingame_sim
     COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 150 --frame-ms 50
       --expect "in-game test: waiting for the player to be in control")
-  set_tests_properties(vendetta_vise_ingame_sim PROPERTIES FIXTURES_REQUIRED vendetta_vise_ingame DEPENDS vendetta_vise_sim)
+  set_tests_properties(vendetta_vise_ingame_sim PROPERTIES FIXTURES_REQUIRED vendetta_vise_ingame RESOURCE_LOCK vendetta_vise_dir)
 else()
   add_test(NAME vendetta_vise_sim
     COMMAND vise_sim $<TARGET_FILE:vendetta_vise> --frames 120 --frame-ms 50 --expect "core not found")

@@ -20,6 +20,14 @@
   "downSeconds": 8,
   "language": "fr",
   "taunts": true,
+  "modules": {
+    "genesis": true,
+    "simulation": true,
+    "encounters": true,
+    "policeRival": true,
+    "notifications": true,
+    "journal": true
+  },
   "statusKey": "F7",
   "recordTrace": false
 }

@@ -15,6 +15,10 @@ namespace Vendetta.Core.Engine;
 /// </summary>
 public sealed class VendettaHost
 {
+    public const float SlotMatchMaxDistance = 100f;
+    public const int SlotMatchMaxClockMinutes = 20;
+    public const int SlotMatchLegacyClockMinutes = 5;
+
     private readonly GameData _data;
     private readonly BalanceSettings _balance;
     private readonly SaveStore _store;
@@ -121,6 +125,8 @@ public sealed class VendettaHost
         }
 
         GameClock now = bridge.Now;
+        Vec3 pos = bridge.PlayerPosition;
+        bool validPos = IsFinite(pos);
         var file = new SaveFile
         {
             ModVersion = ModVersion,
@@ -128,12 +134,166 @@ public sealed class VendettaHost
             SlotKey = slot,
             GameDay = now.Day,
             MinuteOfDay = now.MinuteOfDay,
+            PlayerX = validPos ? pos.X : (float?)null,
+            PlayerY = validPos ? pos.Y : (float?)null,
+            PlayerZ = validPos ? pos.Z : (float?)null,
             DayOffset = DayOffset,
             World = engine.CaptureState(),
         };
         _writer.Enqueue(slot, _serializer.Serialize(file));
         SlotKey = slot;
     }
+
+    /// <summary>
+    /// Identifies which existing Vendetta save matches the player's current clock and position (for games
+    /// that do not report which save slot was loaded). Positioned saves win over legacy clock-only saves.
+    /// </summary>
+    public SlotMatch? IdentifySlot(IGameBridge bridge, IReadOnlyCollection<string>? candidateSlots = null, string? preferredSlot = null)
+    {
+        if (bridge == null)
+        {
+            throw new ArgumentNullException(nameof(bridge));
+        }
+
+        _writer.Flush(TimeSpan.FromSeconds(5));
+        List<SaveFingerprint> fingerprints = _store.ListFingerprints(_serializer.CurrentVersion);
+        if (fingerprints.Count == 0)
+        {
+            return null;
+        }
+
+        HashSet<string>? allowed = null;
+        if (candidateSlots != null && candidateSlots.Count > 0)
+        {
+            allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string s in candidateSlots)
+            {
+                allowed.Add(SaveStore.SanitizeSlot(s));
+            }
+        }
+
+        string? preferred = string.IsNullOrWhiteSpace(preferredSlot) ? null : SaveStore.SanitizeSlot(preferredSlot);
+        GameClock now = bridge.Now;
+        Vec3 pos = bridge.PlayerPosition;
+        bool validPos = IsFinite(pos);
+        int minutesPerDay = Math.Max(1, _balance.GameMinutesPerSimDay);
+
+        if (validPos)
+        {
+            SaveFingerprint? best = null;
+            float bestScore = float.MaxValue;
+            float bestDist = float.MaxValue;
+            int bestMinDiff = int.MaxValue;
+            int maxDayDiff = Math.Max(1, (int)Math.Ceiling((double)SlotMatchMaxClockMinutes / minutesPerDay));
+
+            foreach (SaveFingerprint f in fingerprints)
+            {
+                if (!f.HasPosition || (allowed != null && !allowed.Contains(f.SlotKey)))
+                {
+                    continue;
+                }
+
+                int dayDiff = Math.Abs(f.GameDay - now.Day);
+                int rawMin = Math.Abs(f.MinuteOfDay - now.MinuteOfDay);
+                int minDiff = Math.Min(rawMin, 1440 - rawMin);
+                if (dayDiff > maxDayDiff || minDiff > SlotMatchMaxClockMinutes)
+                {
+                    continue;
+                }
+
+                float dist = pos.DistanceTo(new Vec3(f.PlayerX!.Value, f.PlayerY!.Value, f.PlayerZ!.Value));
+                if (dist > SlotMatchMaxDistance)
+                {
+                    continue;
+                }
+
+                float score = dist + (minDiff * 5f);
+                if (best == null || IsBetter(f, score, best, bestScore, preferred))
+                {
+                    best = f;
+                    bestScore = score;
+                    bestDist = dist;
+                    bestMinDiff = minDiff;
+                }
+            }
+
+            if (best != null)
+            {
+                return new SlotMatch
+                {
+                    SlotKey = best.SlotKey,
+                    MatchedByPosition = true,
+                    PositionDistance = bestDist,
+                    ClockMinutesDiff = bestMinDiff,
+                };
+            }
+        }
+
+        if (now.Day == 0 && now.MinuteOfDay == 0)
+        {
+            return null;
+        }
+
+        SaveFingerprint? legacyBest = null;
+        int legacyBestMinDiff = int.MaxValue;
+        int legacyMaxDayDiff = Math.Max(1, (int)Math.Ceiling((double)SlotMatchLegacyClockMinutes / minutesPerDay));
+        foreach (SaveFingerprint f in fingerprints)
+        {
+            if (f.HasPosition || (allowed != null && !allowed.Contains(f.SlotKey)))
+            {
+                continue;
+            }
+
+            int dayDiff = Math.Abs(f.GameDay - now.Day);
+            int rawMin = Math.Abs(f.MinuteOfDay - now.MinuteOfDay);
+            int minDiff = Math.Min(rawMin, 1440 - rawMin);
+            if (dayDiff > legacyMaxDayDiff || minDiff > SlotMatchLegacyClockMinutes)
+            {
+                continue;
+            }
+
+            if (legacyBest == null || IsBetter(f, minDiff, legacyBest, legacyBestMinDiff, preferred))
+            {
+                legacyBest = f;
+                legacyBestMinDiff = minDiff;
+            }
+        }
+
+        return legacyBest == null
+            ? null
+            : new SlotMatch
+            {
+                SlotKey = legacyBest.SlotKey,
+                MatchedByPosition = false,
+                PositionDistance = 0f,
+                ClockMinutesDiff = legacyBestMinDiff,
+            };
+    }
+
+    private static bool IsBetter(SaveFingerprint candidate, float candidateScore, SaveFingerprint current, float currentScore, string? preferred)
+    {
+        if (Math.Abs(candidateScore - currentScore) > 1f)
+        {
+            return candidateScore < currentScore;
+        }
+
+        if (preferred != null)
+        {
+            bool candPref = string.Equals(candidate.SlotKey, preferred, StringComparison.OrdinalIgnoreCase);
+            bool currPref = string.Equals(current.SlotKey, preferred, StringComparison.OrdinalIgnoreCase);
+            if (candPref != currPref)
+            {
+                return candPref;
+            }
+        }
+
+        return candidate.LastWriteUtc > current.LastWriteUtc;
+    }
+
+    private static bool IsFinite(Vec3 v) =>
+        !float.IsNaN(v.X) && !float.IsInfinity(v.X)
+        && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y)
+        && !float.IsNaN(v.Z) && !float.IsInfinity(v.Z);
 
     /// <summary>Everything the engines and the persistence reported, oldest first.</summary>
     public IReadOnlyList<EngineEvent> DrainOutbox()
@@ -189,7 +349,7 @@ public sealed class VendettaHost
                 _readOnlySlots.Add(slot);
             }
 
-            Engine = VendettaEngine.NewGame(_data, _balance, _seedSource(), now.Day);
+            Engine = VendettaEngine.NewGame(_data, _balance, _seedSource(), now.Day, Options.Language);
             Notice(NoticeKind.NewPlaythrough, "Vendetta starts a new story on slot " + slot + ".", now, offset);
             foreach (EngineEvent e in Engine.DrainOutbox())
             {

@@ -10,6 +10,7 @@
 //     and the test.on in-game test commands);
 //   - "core" thread: loads vendetta/Vendetta.Native.dll and calls vd_run(&host). .NET never runs on a
 //     VISE script fiber.
+#include "crash_ring.hpp"
 #include "vendetta_abi.h"
 
 #include <vise.h>
@@ -100,6 +101,18 @@ vise_handle_t g_commandScript{};
 vise_handle_t g_keyHandle{};
 std::atomic<bool> g_stop{false};
 std::atomic<bool> g_simulated{false};
+vendetta::CrashRing g_crashRing;
+std::atomic<long long> g_nowMs{0};
+
+std::mutex g_startMutex;
+std::condition_variable g_startCv;
+bool g_startDecided = false;
+bool g_startAllowed = false;
+
+std::mutex g_jobMutex;
+std::condition_variable g_jobDone;
+
+void HostNotify(const char* text, std::int32_t ms);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Logging. Core-thread logs are queued and flushed on the script fibers so host->log stays single-threaded.
@@ -240,6 +253,7 @@ template <class... Args>
 bool InvokeRaw(std::uint64_t hash, vise::NativeCall& call, Args&&... args) {
     call.reset();
     if (!(PushArg(call, std::forward<Args>(args)) && ...)) return false;
+    g_crashRing.Record(vendetta::CrashRing::kKindNative, hash, g_nowMs.load(), "");
     return g_host.invoke_native(hash, call) == VISE_OK;
 }
 
@@ -307,11 +321,44 @@ struct Optional {
     bool year = true, month = true, safeCoord = true, sphereVisible = true, camRot = true, flee = true,
          wander = true, inWater = true, inAir = true, damagedBy = true, inCombat = true, armed = true,
          accuracy = true, maxHealth = true, setHealth = true, invincible = true, isPed = true,
-         keep = true, camera = true, missionFlag = true;
+         keep = true, camera = true, missionFlag = true,
+         netEntity = true, netTutorial = true, netPlayerActive = true, playerId = true;
 };
 Optional g_has;
 
-void CheckNatives() {
+bool CheckNatives() {
+    auto hasName = [](const char* full) {
+        std::uint64_t h = 0;
+        return g_host.resolve_native_name(full, &h) == VISE_OK && h != 0;
+    };
+
+    const char* required[] = {
+        "PLAYER::PLAYER_PED_ID",
+        "PLAYER::IS_PLAYER_PLAYING",
+        "ENTITY::DOES_ENTITY_EXIST",
+        "ENTITY::IS_ENTITY_DEAD",
+        "ENTITY::GET_ENTITY_COORDS",
+        "ENTITY::GET_ENTITY_HEADING",
+        "ENTITY::GET_ENTITY_HEALTH",
+        "ENTITY::GET_ENTITY_MAX_HEALTH",
+        "ENTITY::GET_ENTITY_MODEL",
+        "PED::GET_PED_NEARBY_PEDS",
+        "PED::GET_PED_RELATIONSHIP_GROUP_HASH",
+        "TASK::TASK_COMBAT_PED",
+    };
+    std::string missingReq;
+    for (const char* name : required) {
+        if (!hasName(name)) {
+            missingReq += std::string(missingReq.empty() ? "" : ", ") + name;
+        }
+    }
+    if (!missingReq.empty()) {
+        Log("natives missing (required): " + missingReq + " - Vendetta stays idle");
+        g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, g_nowMs.load(), "natives:missing_required");
+        HostNotify("Vendetta : natives indispensables absentes (voir vise.log)", 8000);
+        return false;
+    }
+
     struct Item {
         const char* name;
         bool* flag;
@@ -334,14 +381,12 @@ void CheckNatives() {
         {"ENTITY::SET_ENTITY_HEALTH", &g_has.setHealth},
         {"ENTITY::SET_ENTITY_INVINCIBLE", &g_has.invincible},
         {"ENTITY::IS_ENTITY_A_PED", &g_has.isPed},
+        {"NETWORK::NETWORK_GET_ENTITY_IS_NETWORKED", &g_has.netEntity},
+        {"NETWORK::NETWORK_IS_IN_TUTORIAL_SESSION", &g_has.netTutorial},
+        {"NETWORK::NETWORK_IS_PLAYER_ACTIVE", &g_has.netPlayerActive},
+        {"PLAYER::PLAYER_ID", &g_has.playerId},
     };
     std::string missing;
-    auto hasName = [](const char* full) {
-        std::uint64_t h = 0;
-        if (g_host.resolve_native_name(full, &h) == VISE_OK && h != 0) return true;
-        // Fallback when running on a minimal host that dispatches directly by hash.
-        return g_simulated.load();
-    };
     for (const Item& item : items) {
         *item.flag = hasName(item.name);
         if (!*item.flag) missing += std::string(missing.empty() ? "" : ", ") + item.name;
@@ -373,6 +418,34 @@ void CheckNatives() {
         missing += std::string(missing.empty() ? "" : ", ") + name + " (test camera)";
     }
     Log(missing.empty() ? "natives: all present" : "natives missing: " + missing);
+    g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, g_nowMs.load(),
+                       missing.empty() ? "natives:ok" : "natives:partial");
+    return true;
+}
+
+bool IsOnlineSession(const char*& reason) {
+    reason = nullptr;
+    if (g_has.netEntity) {
+        const vise::NativeHandle player = PlayerPed();
+        if (Valid(player) && CallBool(N::NETWORK::NETWORK_GET_ENTITY_IS_NETWORKED, player)) {
+            reason = "player entity is networked";
+            return true;
+        }
+    }
+    if (g_has.netTutorial && CallBool(N::NETWORK::NETWORK_IS_IN_TUTORIAL_SESSION)) {
+        reason = "tutorial session active";
+        return true;
+    }
+    if (g_has.netPlayerActive && g_has.playerId) {
+        const std::int32_t localId = CallI32(N::PLAYER::PLAYER_ID);
+        for (std::int32_t i = 0; i < 32; ++i) {
+            if (i != localId && CallBool(N::NETWORK::NETWORK_IS_PLAYER_ACTIVE, i)) {
+                reason = "remote network player active";
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -423,7 +496,6 @@ bool RefOf(std::int64_t id, vise::NativeHandle& ref) {
 }
 
 std::atomic<bool> g_playerInvincible{false};
-std::atomic<long long> g_nowMs{0};
 std::atomic<bool> g_coreStarted{false};
 std::atomic<bool> g_coreRunning{false};
 Clock::time_point g_ownCameraUntil{};
@@ -798,11 +870,47 @@ void ShowSubtitles() {
 }
 
 void WatchFiber(void*) {
-    CheckNatives();
+    bool ok = CheckNatives();
+    if (ok) {
+        const char* onlineWhy = nullptr;
+        if (IsOnlineSession(onlineWhy)) {
+            LogF("online session detected (%s): Vendetta refuses to start outside single-player", onlineWhy);
+            g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, g_nowMs.load(), "online:blocked");
+            HostNotify("Vendetta : mode solo uniquement (session en ligne détectée)", 8000);
+            ok = false;
+        }
+    }
+    {
+        std::lock_guard lock(g_startMutex);
+        g_startAllowed = ok;
+        g_startDecided = true;
+        if (!ok) g_stop = true;
+    }
+    g_startCv.notify_all();
+    if (!ok) {
+        FlushLogs();
+        return;
+    }
+
     Reader r;
+    int ticks = 0;
     for (;;) {
         if (g_host.script_wait(250.0) != VISE_OK || g_stop.load()) return;
         FlushLogs();
+        if ((++ticks % 8) == 0) {
+            const char* onlineWhy = nullptr;
+            if (IsOnlineSession(onlineWhy)) {
+                LogF("online session detected (%s): stopping Vendetta (single-player only)", onlineWhy);
+                g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, g_nowMs.load(), "online:stopped");
+                {
+                    std::lock_guard lock(g_jobMutex);
+                    g_stop = true;
+                }
+                g_jobDone.notify_all();
+                FlushLogs();
+                return;
+            }
+        }
         if (g_playerInvincible.load() && !g_coreRunning.load()) SetPlayerInvincible(false);
         ReadWorld(r);
         ShowSubtitles();
@@ -821,8 +929,6 @@ struct Job {
     bool abandoned = false;
 };
 
-std::mutex g_jobMutex;
-std::condition_variable g_jobDone;
 std::deque<std::shared_ptr<Job>> g_jobs;
 
 struct PendingDelete {
@@ -1169,8 +1275,31 @@ int Order(const vd_command& c) {
     }
 }
 
+const char* CommandName(std::int32_t kind) {
+    switch (kind) {
+        case VD_CMD_FIND_SPAWN: return "find_spawn";
+        case VD_CMD_IS_SAFE: return "is_safe";
+        case VD_CMD_SPAWN: return "spawn";
+        case VD_CMD_SPAWN_AMBIENT: return "spawn_ambient";
+        case VD_CMD_SET_HEALTH: return "set_health";
+        case VD_CMD_INVINCIBLE: return "invincible";
+        case VD_CMD_KEEP: return "keep";
+        case VD_CMD_HIDE: return "hide";
+        case VD_CMD_BRING: return "bring";
+        case VD_CMD_FILM: return "film";
+        case VD_CMD_ATTACK: return "attack";
+        case VD_CMD_FLEE: return "flee";
+        case VD_CMD_RELEASE: return "release";
+        case VD_CMD_DELETE: return "delete";
+        case VD_CMD_SET_STATUS_KEY: return "status_key";
+        default: return "cmd";
+    }
+}
+
 int Run(Job& job) {
     const vd_command& c = job.cmd;
+    g_crashRing.Record(vendetta::CrashRing::kKindCommand, static_cast<std::uint64_t>(c.ped), g_nowMs.load(),
+                       CommandName(c.kind));
     switch (c.kind) {
         case VD_CMD_FIND_SPAWN:
             return FindSpawn(c, job.result);
@@ -1391,6 +1520,17 @@ void* Symbol(void* lib, const char* name) {
 }
 
 void CoreThread() {
+    {
+        std::unique_lock lock(g_startMutex);
+        g_startCv.wait(lock, [] { return g_startDecided || g_stop.load(); });
+        if (!g_startAllowed || g_stop.load()) {
+            std::lock_guard coreLock(g_coreMutex);
+            g_coreFinished = true;
+            g_coreDone.notify_all();
+            return;
+        }
+    }
+
     const std::string path = g_folder + "/" + kNativeLibrary;
     std::string error;
     void* lib = LoadNative(path, error);
@@ -1416,10 +1556,13 @@ void CoreThread() {
             host.command = HostCommand;
             host.should_stop = HostShouldStop;
             host.subtitle = HostSubtitle;
+            g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, g_nowMs.load(), "core:start");
             g_coreStarted = true;
             g_coreRunning = true;
             rc = run(&host);
             g_coreRunning = false;
+            g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, static_cast<std::uint64_t>(rc), g_nowMs.load(),
+                               "core:stop");
             QueueLogF("core stopped (code %d)", rc);
         }
         // NativeAOT runtime stays loaded for the life of the process.
@@ -1452,6 +1595,11 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info) {
     g_host = vise::Host(api);
     g_stop = false;
     {
+        std::lock_guard lock(g_startMutex);
+        g_startDecided = false;
+        g_startAllowed = false;
+    }
+    {
         std::lock_guard lock(g_coreMutex);
         g_coreFinished = false;
     }
@@ -1478,6 +1626,12 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info) {
     g_dataDir = g_folder + "/data";
     g_saveDir = g_folder + "/saves";
 
+    std::vector<std::string> prevCrashLines;
+    if (g_crashRing.Open(g_folder + "/crash-ring.bin", prevCrashLines)) {
+        for (const std::string& line : prevCrashLines) Log(line);
+        g_crashRing.Record(vendetta::CrashRing::kKindLifecycle, 0u, 0, "init");
+    }
+
     if (g_host.has_keyboard()) {
         g_host.register_key(OnKey, nullptr, &g_keyHandle);
     }
@@ -1498,6 +1652,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1*) {
         std::lock_guard lock(g_jobMutex);
         g_stop = true;
     }
+    g_startCv.notify_all();
     g_jobDone.notify_all();
     if (g_host) {
         if (vise_handle_valid(g_commandScript)) g_host.unregister_script(g_commandScript);
@@ -1521,4 +1676,5 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1*) {
         }
     }
     FlushLogs();
+    g_crashRing.CloseClean(g_nowMs.load());
 }

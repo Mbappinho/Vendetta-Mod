@@ -492,16 +492,22 @@ public sealed class Gta6Bridge : IGameBridge
         Tend();
     }
 
-    public void Notify(string text) => _host.Notify(text, 5000);
+    public void Notify(string text)
+    {
+        if (_config.Modules.Notifications)
+        {
+            _host.Notify(text, 5000);
+        }
+    }
 
     /// <summary>A rival's line, in the game's own subtitles (the plugin calls the engine; a message when it cannot).</summary>
     public void Subtitle(string text, int durationMilliseconds) => _host.Subtitle(text, Math.Max(2000, durationMilliseconds));
 
     public void ShowIntroCard(RivalCard card)
     {
-        if (card != null)
+        if (card != null && _config.Modules.Notifications)
         {
-            _host.Notify(Texts.IntroCard(card), 8000);
+            _host.Notify(Texts.IntroCard(card, _config.Language), 8000);
         }
     }
 

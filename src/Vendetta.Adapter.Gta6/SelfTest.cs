@@ -38,7 +38,7 @@ public static class SelfTest
         }
 
         var host = new ScriptedHost();
-        var runtime = new Gta6Runtime(host, dataDirectory, saveDirectory, new RuntimeOptions { Seed = seed, Preset = TestPreset });
+        var runtime = new Gta6Runtime(host, dataDirectory, saveDirectory, new RuntimeOptions { Seed = seed, Preset = TestPreset, ForceAllModules = true });
         Step(host, runtime);
         Check(runtime.Started, "starts on the first game snapshot");
         Check(runtime.Vendetta.Engine?.Registry.LivingCount == 2, "two opening bosses");
@@ -83,7 +83,7 @@ public static class SelfTest
 
         // A new session on the same slot reads the save back.
         var host2 = new ScriptedHost { RealMs = 0 };
-        var runtime2 = new Gta6Runtime(host2, dataDirectory, saveDirectory, new RuntimeOptions { Seed = seed, Preset = TestPreset });
+        var runtime2 = new Gta6Runtime(host2, dataDirectory, saveDirectory, new RuntimeOptions { Seed = seed, Preset = TestPreset, ForceAllModules = true });
         Step(host2, runtime2);
         runtime2.Bridge.Push(new GameLoaded { SlotKey = "SARC0003" });
         Step(host2, runtime2);

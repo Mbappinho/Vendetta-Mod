@@ -4,13 +4,21 @@
     {
       "id": "saltwater_kings",
       "displayName": "Saltwater Kings",
+      "displayNames": {
+        "fr": "Saltwater Kings",
+        "en": "Saltwater Kings"
+      },
       "kind": "Gang",
       "flavor": "Contrebandiers des Keys, bateaux rapides et armes légères",
+      "flavors": {
+        "fr": "Contrebandiers des Keys, bateaux rapides et armes légères",
+        "en": "Keys smugglers, fast boats and light weapons"
+      },
       "zones": ["leonida_keys", "vice_city"],
       "ranks": [
-        { "id": "soldier", "name": "Soldat", "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
-        { "id": "lieutenant", "name": "Lieutenant", "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
-        { "id": "boss", "name": "Chef", "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
+        { "id": "soldier", "name": "Soldat", "names": { "fr": "Soldat", "en": "Soldier" }, "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
+        { "id": "lieutenant", "name": "Lieutenant", "names": { "fr": "Lieutenant", "en": "Lieutenant" }, "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
+        { "id": "boss", "name": "Chef", "names": { "fr": "Chef", "en": "Boss" }, "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
       ],
       "preferredWeapons": ["pistol", "smg"],
       "preferredVehicles": ["speedboat", "sports_car"],
@@ -21,13 +29,21 @@
     {
       "id": "gator_hollow",
       "displayName": "Gator Hollow Boys",
+      "displayNames": {
+        "fr": "Gator Hollow Boys",
+        "en": "Gator Hollow Boys"
+      },
       "kind": "Gang",
       "flavor": "Clan des marais, fusils de chasse et pick-up",
+      "flavors": {
+        "fr": "Clan des marais, fusils de chasse et pick-up",
+        "en": "Swamp clan, shotguns and pickup trucks"
+      },
       "zones": ["grassrivers", "ambrosia"],
       "ranks": [
-        { "id": "soldier", "name": "Soldat", "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
-        { "id": "lieutenant", "name": "Lieutenant", "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
-        { "id": "boss", "name": "Chef", "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
+        { "id": "soldier", "name": "Soldat", "names": { "fr": "Soldat", "en": "Soldier" }, "slots": 6, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": false, "basePower": 4 },
+        { "id": "lieutenant", "name": "Lieutenant", "names": { "fr": "Lieutenant", "en": "Lieutenant" }, "slots": 3, "promoteAt": 150, "returnCooldownDays": 3, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 8 },
+        { "id": "boss", "name": "Chef", "names": { "fr": "Chef", "en": "Boss" }, "slots": 1, "promoteAt": 400, "returnCooldownDays": 5, "escortMin": 4, "escortMax": 4, "withVehicle": true, "basePower": 13 }
       ],
       "preferredWeapons": ["shotgun", "rifle"],
       "preferredVehicles": ["pickup", "airboat"],
@@ -38,14 +54,18 @@
     {
       "id": "law",
       "displayName": "Forces de l'ordre",
+      "displayNames": {
+        "fr": "Forces de l'ordre",
+        "en": "Law Enforcement"
+      },
       "kind": "Police",
       "zones": ["*"],
       "maxActive": 1,
       "ranks": [
-        { "id": "officer", "name": "Agent", "slots": 1, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 1, "withVehicle": true, "basePower": 5 },
-        { "id": "sergeant", "name": "Sergent", "slots": 1, "escapesAt": 2, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": true, "basePower": 8 },
-        { "id": "detective", "name": "Inspecteur", "slots": 1, "escapesAt": 4, "returnCooldownDays": 2, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 11 },
-        { "id": "captain", "name": "Capitaine", "slots": 1, "escapesAt": 7, "returnCooldownDays": 2, "escortMin": 3, "escortMax": 4, "withVehicle": true, "basePower": 14 }
+        { "id": "officer", "name": "Agent", "names": { "fr": "Agent", "en": "Officer" }, "slots": 1, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 1, "withVehicle": true, "basePower": 5 },
+        { "id": "sergeant", "name": "Sergent", "names": { "fr": "Sergent", "en": "Sergeant" }, "slots": 1, "escapesAt": 2, "returnCooldownDays": 2, "escortMin": 1, "escortMax": 2, "withVehicle": true, "basePower": 8 },
+        { "id": "detective", "name": "Inspecteur", "names": { "fr": "Inspecteur", "en": "Detective" }, "slots": 1, "escapesAt": 4, "returnCooldownDays": 2, "escortMin": 2, "escortMax": 3, "withVehicle": true, "basePower": 11 },
+        { "id": "captain", "name": "Capitaine", "names": { "fr": "Capitaine", "en": "Captain" }, "slots": 1, "escapesAt": 7, "returnCooldownDays": 2, "escortMin": 3, "escortMax": 4, "withVehicle": true, "basePower": 14 }
       ],
       "preferredWeapons": ["pistol", "rifle"],
       "preferredVehicles": ["police_car", "unmarked_car"],

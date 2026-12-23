@@ -531,4 +531,147 @@ public sealed class PersistenceTests : IDisposable
         Assert.Equal(15, later.DayOffset);
         Assert.Equal(20, notice.At.Day);
     }
+
+    [Fact]
+    public void Save_records_player_coordinates_and_round_trips_identically()
+    {
+        var store = new SaveStore(_folder);
+        var host = new VendettaHost(Data, Balance, store, "gta6", () => 77UL);
+        var bridge = new FakeGameBridge { Day = 12, MinuteOfDay = 510, PlayerPosition = new Vec3(123.5f, -456.25f, 18.75f) };
+        host.Start(bridge, "SARC0001");
+        host.Save(bridge, "SARC0001");
+        Assert.True(host.Writer.Flush(TimeSpan.FromSeconds(5)));
+
+        SaveFingerprint fp = Assert.Single(store.ListFingerprints());
+        Assert.Equal("SARC0001", fp.SlotKey);
+        Assert.Equal(12, fp.GameDay);
+        Assert.Equal(510, fp.MinuteOfDay);
+        Assert.True(fp.HasPosition);
+        Assert.Equal(123.5f, fp.PlayerX);
+        Assert.Equal(-456.25f, fp.PlayerY);
+        Assert.Equal(18.75f, fp.PlayerZ);
+
+        var serializer = new SaveSerializer();
+        string first = File.ReadAllText(store.PathFor("SARC0001"));
+        LoadResult loaded = serializer.Deserialize(first);
+        Assert.Equal(LoadStatus.Loaded, loaded.Status);
+        Assert.Equal(first, serializer.Serialize(loaded.File!));
+    }
+
+    [Fact]
+    public void Legacy_save_without_coordinates_loads_cleanly()
+    {
+        var serializer = new SaveSerializer();
+        VendettaEngine engine = PlayedEngine(42UL);
+        JObject root = JObject.Parse(serializer.Serialize(FileFor(engine)));
+        root.Remove("playerX");
+        root.Remove("playerY");
+        root.Remove("playerZ");
+
+        LoadResult loaded = serializer.Deserialize(root.ToString());
+        Assert.Equal(LoadStatus.Loaded, loaded.Status);
+        Assert.Null(loaded.File!.PlayerX);
+        Assert.Null(loaded.File.PlayerY);
+        Assert.Null(loaded.File.PlayerZ);
+    }
+
+    [Fact]
+    public void IdentifySlot_picks_older_slot_matching_clock_and_position()
+    {
+        var store = new SaveStore(_folder);
+        var host = new VendettaHost(Data, Balance, store, "gta6", () => 77UL);
+
+        var oldBridge = new FakeGameBridge { Day = 10, MinuteOfDay = 510, PlayerPosition = new Vec3(100f, 200f, 10f) };
+        host.Start(oldBridge, "SARC0001");
+        host.Save(oldBridge, "SARC0001");
+
+        var newBridge = new FakeGameBridge { Day = 40, MinuteOfDay = 900, PlayerPosition = new Vec3(2500f, -900f, 30f) };
+        host.Start(newBridge, "SARC0015");
+        host.Save(newBridge, "SARC0015");
+
+        var query = new FakeGameBridge { Day = 10, MinuteOfDay = 511, PlayerPosition = new Vec3(105f, 198f, 10f) };
+        SlotMatch? match = host.IdentifySlot(query, new[] { "SARC0001", "SARC0015" }, "SARC0015");
+
+        Assert.NotNull(match);
+        Assert.Equal("SARC0001", match!.SlotKey);
+        Assert.True(match.MatchedByPosition);
+        Assert.Equal(1, match.ClockMinutesDiff);
+        Assert.True(match.PositionDistance < 10f);
+    }
+
+    [Fact]
+    public void IdentifySlot_handles_mod_day_boundary_and_rejects_other_days_or_far_positions()
+    {
+        var store = new SaveStore(_folder);
+        var host = new VendettaHost(Data, Balance, store, "gta6", () => 77UL);
+
+        var bridge = new FakeGameBridge { Day = 10, MinuteOfDay = 475, PlayerPosition = new Vec3(100f, 200f, 10f) };
+        host.Start(bridge, "SARC0001");
+        host.Save(bridge, "SARC0001");
+
+        // Adjacent mod day (10 vs 11) with only 10 game minutes apart matches.
+        var acrossBoundary = new FakeGameBridge { Day = 11, MinuteOfDay = 485, PlayerPosition = new Vec3(110f, 200f, 10f) };
+        Assert.Equal("SARC0001", host.IdentifySlot(acrossBoundary)?.SlotKey);
+
+        // 24 hours later (dayDiff = 3 with 480 min/day) is rejected.
+        var nextDay = new FakeGameBridge { Day = 13, MinuteOfDay = 475, PlayerPosition = new Vec3(100f, 200f, 10f) };
+        Assert.Null(host.IdentifySlot(nextDay));
+
+        // Same clock but 200 m away (> SlotMatchMaxDistance) is rejected.
+        var farAway = new FakeGameBridge { Day = 10, MinuteOfDay = 475, PlayerPosition = new Vec3(300f, 200f, 10f) };
+        Assert.Null(host.IdentifySlot(farAway));
+    }
+
+    [Fact]
+    public void IdentifySlot_handles_legacy_clock_only_and_candidate_filter_and_preferred_tiebreak()
+    {
+        var store = new SaveStore(_folder);
+        var serializer = new SaveSerializer();
+        VendettaEngine engine = PlayedEngine(55UL);
+
+        // Write a legacy save (no coordinates) for SARC0002 at Day 15 / 600.
+        SaveFile legacy = FileFor(engine);
+        legacy.SlotKey = "SARC0002";
+        legacy.GameDay = 15;
+        legacy.MinuteOfDay = 600;
+        legacy.PlayerX = null;
+        legacy.PlayerY = null;
+        legacy.PlayerZ = null;
+        store.Write("SARC0002", serializer.Serialize(legacy));
+
+        var host = new VendettaHost(Data, Balance, store, "gta6", () => 77UL);
+
+        // Clock-only match within 5 min succeeds.
+        Assert.False(host.IdentifySlot(new FakeGameBridge { Day = 15, MinuteOfDay = 604, PlayerPosition = new Vec3(999f, 999f, 0f) })!.MatchedByPosition);
+        // Outside 5 min legacy window fails.
+        Assert.Null(host.IdentifySlot(new FakeGameBridge { Day = 15, MinuteOfDay = 610, PlayerPosition = new Vec3(999f, 999f, 0f) }));
+        // Candidate filter excludes SARC0002.
+        Assert.Null(host.IdentifySlot(new FakeGameBridge { Day = 15, MinuteOfDay = 600 }, new[] { "SARC0015" }));
+
+        // Positioned save beats legacy save even when clock diff is slightly larger.
+        SaveFile positioned = FileFor(engine);
+        positioned.SlotKey = "SARC0003";
+        positioned.GameDay = 15;
+        positioned.MinuteOfDay = 608;
+        positioned.PlayerX = 500f;
+        positioned.PlayerY = 500f;
+        positioned.PlayerZ = 10f;
+        store.Write("SARC0003", serializer.Serialize(positioned));
+
+        SlotMatch? win = host.IdentifySlot(new FakeGameBridge { Day = 15, MinuteOfDay = 600, PlayerPosition = new Vec3(505f, 500f, 10f) });
+        Assert.Equal("SARC0003", win!.SlotKey);
+        Assert.True(win.MatchedByPosition);
+
+        // Preferred slot breaks exact ties.
+        SaveFile tie = FileFor(engine);
+        tie.SlotKey = "SARC0004";
+        tie.GameDay = 15;
+        tie.MinuteOfDay = 608;
+        tie.PlayerX = 500f;
+        tie.PlayerY = 500f;
+        tie.PlayerZ = 10f;
+        store.Write("SARC0004", serializer.Serialize(tie));
+
+        Assert.Equal("SARC0003", host.IdentifySlot(new FakeGameBridge { Day = 15, MinuteOfDay = 608, PlayerPosition = new Vec3(500f, 500f, 10f) }, preferredSlot: "SARC0003")!.SlotKey);
+    }
 }

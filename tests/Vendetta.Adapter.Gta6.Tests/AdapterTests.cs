@@ -132,6 +132,32 @@ public class ConfigTests
         Assert.False(Gta6Config.Parse("{}").RecordTrace);
         Assert.Throws<DataValidationException>(() => Gta6Config.Parse("{\"characters\": {\"P1\": null}}"));
     }
+
+    [Fact]
+    public void Modules_default_to_true_and_validate_strictly()
+    {
+        Gta6Config shipped = TestData.Config();
+        Assert.Empty(shipped.Modules.DisabledNames());
+        Assert.True(shipped.Modules.Genesis);
+        Assert.True(shipped.Modules.Simulation);
+        Assert.True(shipped.Modules.Encounters);
+        Assert.True(shipped.Modules.PoliceRival);
+        Assert.True(shipped.Modules.Notifications);
+        Assert.True(shipped.Modules.Journal);
+
+        Gta6Config empty = Gta6Config.Parse("{}");
+        Assert.Empty(empty.Modules.DisabledNames());
+
+        Gta6Config partial = Gta6Config.Parse("{\"modules\": {\"genesis\": false, \"notifications\": false}}");
+        Assert.Equal(new[] { "genesis", "notifications" }, partial.Modules.DisabledNames());
+        Assert.True(partial.Modules.Simulation);
+        Assert.True(partial.Modules.Encounters);
+        Assert.True(partial.Modules.PoliceRival);
+        Assert.True(partial.Modules.Journal);
+
+        Assert.Throws<DataValidationException>(() => Gta6Config.Parse("{\"modules\": null}"));
+        Assert.Throws<DataValidationException>(() => Gta6Config.Parse("{\"modules\": {\"unknown\": false}}"));
+    }
 }
 
 public class FactionMatcherTests
@@ -631,5 +657,92 @@ public class SaveSlotWatcherTests
         Assert.False(watcher.Enabled);
         Assert.Empty(watcher.Poll());
         Assert.Null(watcher.NewestSlot);
+    }
+}
+
+public class TextsTests
+{
+    [Fact]
+    public void Notifications_cards_status_and_gates_are_localized_in_french_and_english()
+    {
+        var card = new RivalCard
+        {
+            RivalId = 1,
+            Name = "Abel Duarte",
+            RankName = "Boss",
+            FactionName = "Saltwater Kings",
+            ContextKind = MemoryKind.WoundedBy,
+            ContextDaysAgo = 3,
+            KnownTraits = { "Grudging" },
+            Scars = { ScarCause.Burn, ScarCause.Bullet },
+        };
+
+        string frCard = Texts.IntroCard(card, "fr");
+        string enCard = Texts.IntroCard(card, "en");
+        Assert.Contains("Tu l'as blessé il y a 3 jours.", frCard);
+        Assert.Contains("Cicatrices : brûlure, balle", frCard);
+        Assert.Contains("You wounded him 3 days ago.", enCard);
+        Assert.Contains("Scars: burn, bullet", enCard);
+
+        Assert.Equal("Vendetta prêt (emplacement SARC0001, 1 rival)", Texts.Ready("SARC0001", 1, "fr"));
+        Assert.Equal("Vendetta ready (slot SARC0001, 1 rival)", Texts.Ready("SARC0001", 1, "en"));
+        Assert.Equal("Vendetta ready (slot SARC0001, 2 rivals)", Texts.Ready("SARC0001", 2, "en"));
+
+        var rival = new Rival { Id = 1, Name = new RivalName { First = "Abel", Nickname = "Salt", Last = "Duarte" } };
+        foreach (Vendetta.Core.Genesis.GenesisPath path in new[]
+                 {
+                     Vendetta.Core.Genesis.GenesisPath.WoundedSurvivor,
+                     Vendetta.Core.Genesis.GenesisPath.PlayerKiller,
+                     Vendetta.Core.Genesis.GenesisPath.PoliceEscape,
+                 })
+        {
+            var created = new Vendetta.Core.Engine.RivalCreated(new Vendetta.Core.Genesis.GenesisResult(rival, path));
+            Assert.NotNull(Texts.RivalCreated(created, "Saltwater Kings", "fr"));
+            Assert.NotNull(Texts.RivalCreated(created, "Saltwater Kings", "en"));
+        }
+
+        foreach (Vendetta.Core.Encounters.EncounterOutcome outcome in new[]
+                 {
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalKilled,
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalCheatedDeath,
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalSurvived,
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalFled,
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalKilledPlayer,
+                     Vendetta.Core.Encounters.EncounterOutcome.RivalArrestedPlayer,
+                     Vendetta.Core.Encounters.EncounterOutcome.PlayerEscaped,
+                     Vendetta.Core.Encounters.EncounterOutcome.PlayerFled,
+                 })
+        {
+            var report = new Vendetta.Core.Encounters.EncounterReport { Outcome = outcome };
+            Assert.NotNull(Texts.EncounterEnded(report, "Abel Duarte", "fr"));
+            Assert.NotNull(Texts.EncounterEnded(report, "Abel Duarte", "en"));
+        }
+
+        foreach (Vendetta.Core.Engine.NoticeKind kind in Enum.GetValues(typeof(Vendetta.Core.Engine.NoticeKind)))
+        {
+            var notice = new Vendetta.Core.Engine.PersistenceNotice(kind, "msg");
+            string? fr = Texts.Notice(notice, "SARC0001", "fr");
+            string? en = Texts.Notice(notice, "SARC0001", "en");
+            Assert.NotNull(fr);
+            Assert.NotNull(en);
+            Assert.DoesNotContain("shvi.log", fr);
+            Assert.DoesNotContain("shvi.log", en);
+        }
+
+        string enStatus = Texts.Status(2, 1, 5, null, Vendetta.Core.Encounters.DirectorGate.Cooldown, true, true, ProtagonistSlot.P1, "en");
+        Assert.Equal("Vendetta: 2 rivals (1 ready), day 5, next encounter: cooldown, story active, masked, P1", enStatus);
+        Assert.Contains("next encounter: cooldown", enStatus);
+        Assert.Contains("pas encore évaluée", Texts.Gate(null, "fr"));
+        Assert.Contains("not evaluated yet", Texts.Gate(null, "en"));
+        Assert.Equal("désactivées", Texts.Gate(Vendetta.Core.Encounters.DirectorGate.Disabled, "fr"));
+        Assert.Equal("disabled", Texts.Gate(Vendetta.Core.Encounters.DirectorGate.Disabled, "en"));
+        Assert.Equal("rencontre en cours", Texts.Gate(Vendetta.Core.Encounters.DirectorGate.Busy, "fr"));
+        Assert.Equal("encounter active", Texts.Gate(Vendetta.Core.Encounters.DirectorGate.Busy, "en"));
+        Assert.Contains("see log", Texts.StartupFailed("en"));
+        Assert.Contains("voir le journal", Texts.StartupFailed("fr"));
+        Assert.Contains("see log", Texts.StoppedAfterErrors("en"));
+        Assert.Contains("voir le journal", Texts.StoppedAfterErrors("fr"));
+        Assert.Equal("your rival", Texts.FallbackRivalName("en"));
+        Assert.Equal("ton rival", Texts.FallbackRivalName("fr"));
     }
 }

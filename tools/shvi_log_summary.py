@@ -16,6 +16,7 @@ STAMP = re.compile(r"^\[(\d\d):(\d\d):(\d\d)(?:\.\d+)?\]\s*(.*)$")
 
 SECTIONS = [
     ("Start", [r"vendetta: loaded:", r"vendetta: loaded \(", r"loaded plugin 'vendetta", r"vendetta: gameui:",
+               r"vendetta: crash-ring:", r"online session detected",
                r"vise_core bootstrap started;", r"Vendetta \S+ \(native \.NET\)", r"vendetta: natives", r"\bready: slot",
                r"core not found", r"core incompatible", r"unexpected build", r"vendetta_probe: loaded:",
                r"vendetta_probe: natives present"]),
@@ -27,12 +28,12 @@ SECTIONS = [
                                r"vendetta: no rival:", r"vendetta: spawn refused", r"vendetta: status:"]),
     ("Fights", [r"vendetta: fight going on for", r"vendetta: fight over after"]),
     ("Errors", [r"\berror\b", r"exception", r"faulted", r"crash", r"stopped on error", r"cannot start", r"\bfail\b",
-                r"refused", r"VISE_ERR_", r"vendetta: natives missing:", r"failed=[1-9]"]),
+                r"refused", r"VISE_ERR_", r"vendetta: natives missing", r"failed=[1-9]"]),
 ]
 
 BROUGHT_BACK = re.compile(r"ped (\d+) brought back")
 FLEES_HEALTH = re.compile(r"ped (\d+) flees \(health")
-NATIVES_MISSING = re.compile(r"vendetta: natives missing:")
+NATIVES_MISSING = re.compile(r"vendetta: natives missing")
 POST_BRING_FLEE_WINDOW = 15
 
 

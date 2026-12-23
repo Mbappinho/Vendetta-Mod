@@ -173,6 +173,62 @@ public class DataLoaderTests
         Assert.Contains(error.Errors, e => e.Contains("not found"));
     }
 
+    [Fact]
+    public void Factions_ranks_and_name_pools_have_french_and_english_localizations()
+    {
+        GameData data = TestData.Load();
+
+        foreach (FactionDefinition faction in data.Factions.Factions)
+        {
+            Assert.NotNull(faction.DisplayNames);
+            Assert.False(string.IsNullOrWhiteSpace(faction.DisplayNames!["fr"]));
+            Assert.False(string.IsNullOrWhiteSpace(faction.DisplayNames!["en"]));
+            if (faction.Flavor != null)
+            {
+                Assert.NotNull(faction.Flavors);
+                Assert.False(string.IsNullOrWhiteSpace(faction.Flavors!["fr"]));
+                Assert.False(string.IsNullOrWhiteSpace(faction.Flavors!["en"]));
+            }
+
+            foreach (RankDefinition rank in faction.Ranks)
+            {
+                Assert.NotNull(rank.Names);
+                Assert.False(string.IsNullOrWhiteSpace(rank.Names!["fr"]));
+                Assert.False(string.IsNullOrWhiteSpace(rank.Names!["en"]));
+            }
+        }
+
+        Assert.Equal("Law Enforcement", data.Faction("law")!.LocalizedDisplayName("en"));
+        Assert.Equal("Forces de l'ordre", data.Faction("law")!.LocalizedDisplayName("fr"));
+        Assert.Equal("Detective", data.Faction("law")!.RankAt(3).LocalizedName("en"));
+        Assert.Equal("Inspecteur", data.Faction("law")!.RankAt(3).LocalizedName("fr"));
+
+        foreach (var pair in data.Names.Pools)
+        {
+            Assert.NotNull(pair.Value.NicknamesByLanguage);
+            Assert.True(pair.Value.NicknamesByLanguage!.ContainsKey("en"));
+            Assert.Equal(pair.Value.Nicknames.Count, pair.Value.NicknamesByLanguage["en"].Count);
+            Assert.All(pair.Value.NicknamesByLanguage["en"], n => Assert.False(string.IsNullOrWhiteSpace(n)));
+        }
+    }
+
+    [Fact]
+    public void Blank_localized_faction_rank_and_nickname_entries_are_rejected()
+    {
+        JObject factions = JObject.Parse(TestData.Read(DataLoader.FactionsFile));
+        factions["factions"]![0]!["displayNames"]!["en"] = " ";
+        factions["factions"]![0]!["ranks"]![0]!["names"]!["en"] = "";
+
+        JObject names = JObject.Parse(TestData.Read(DataLoader.NamesFile));
+        names["pools"]!["default"]!["nicknamesByLanguage"]!["en"]![0] = " ";
+
+        DataValidationException error = Assert.Throws<DataValidationException>(() => LoadWith(factions: factions.ToString(), names: names.ToString()));
+
+        Assert.Contains(error.Errors, e => e.Contains("displayNames.en"));
+        Assert.Contains(error.Errors, e => e.Contains("names.en"));
+        Assert.Contains(error.Errors, e => e.Contains("nicknamesByLanguage.en"));
+    }
+
     private static GameData LoadWith(string? factions = null, string? traits = null, string? names = null, string? balance = null) =>
         DataLoader.LoadFromText(
             factions ?? TestData.Read(DataLoader.FactionsFile),

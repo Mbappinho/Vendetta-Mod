@@ -15,6 +15,8 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -45,10 +47,13 @@ struct Fiber {
 struct KeyEvent {
     int frame = 0;
     std::uint32_t vk = 0;
+    bool sent = false;
 };
 
 std::mutex g_logMutex;
 std::vector<std::string> g_logs;
+std::set<std::string> g_missingNatives;
+bool g_simOnline = false;
 
 std::mutex g_simMutex;
 std::condition_variable g_simCv;
@@ -90,7 +95,11 @@ vise_status_t VISE_CALL HostTargetImage(void*, vise_target_image_info_v1* out) {
 
 vise_status_t VISE_CALL HostResolveNative(void*, vise_str_view_t name, std::uint64_t* outHash) {
     if (!outHash) return VISE_ERR_INVALID_ARG;
-    (void)name;
+    const std::string sv = name.data ? std::string(name.data, name.len) : std::string();
+    if (g_missingNatives.count(sv)) {
+        *outHash = 0u;
+        return VISE_ERR_NOT_FOUND;
+    }
     *outHash = 1u;
     return VISE_OK;
 }
@@ -114,7 +123,11 @@ vise_status_t VISE_CALL HostInvokeNative(void*, std::uint64_t hash, vise_native_
     };
 
     if (hash == N::PLAYER::PLAYER_PED_ID) retHandle(1u, 1u);
+    else if (hash == N::PLAYER::PLAYER_ID) retI32(0);
     else if (hash == N::PLAYER::IS_PLAYER_PLAYING) retBool(true);
+    else if (hash == N::NETWORK::NETWORK_GET_ENTITY_IS_NETWORKED) retBool(g_simOnline);
+    else if (hash == N::NETWORK::NETWORK_IS_IN_TUTORIAL_SESSION) retBool(false);
+    else if (hash == N::NETWORK::NETWORK_IS_PLAYER_ACTIVE) retBool(false);
     else if (hash == N::CAMERA::IS_GAMEPLAY_CAM_RENDERING) retBool(true);
     else if (hash == N::ENTITY::DOES_ENTITY_EXIST) retBool(true);
     else if (hash == N::ENTITY::GET_ENTITY_COORDS) retVec3(100.0f, 200.0f, 30.0f);
@@ -229,11 +242,17 @@ int main(int argc, char** argv) {
     int frameMs = 50;
     std::vector<KeyEvent> keys;
     std::vector<std::string> expects;
+    std::vector<std::string> forbids;
+    bool simulateCrash = false;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
         else if (arg == "--frame-ms" && i + 1 < argc) frameMs = std::atoi(argv[++i]);
         else if (arg == "--expect" && i + 1 < argc) expects.push_back(argv[++i]);
+        else if (arg == "--forbid" && i + 1 < argc) forbids.push_back(argv[++i]);
+        else if (arg == "--missing-native" && i + 1 < argc) g_missingNatives.insert(argv[++i]);
+        else if (arg == "--online") g_simOnline = true;
+        else if (arg == "--simulate-crash") simulateCrash = true;
         else if (arg == "--key" && i + 1 < argc) {
             const std::string spec = argv[++i];
             const auto colon = spec.find(':');
@@ -288,13 +307,51 @@ int main(int argc, char** argv) {
             g_simMs += frameMs;
         }
         g_simCv.notify_all();
-        for (const auto& k : keys) {
-            if (k.frame == f) {
-                std::lock_guard lock(g_keyMutex);
-                if (g_keyFn) g_keyFn(g_keyUser, k.vk, 1, 0);
+        for (auto& k : keys) {
+            if (!k.sent && f >= k.frame) {
+                bool ready = false;
+                {
+                    std::lock_guard lock(g_logMutex);
+                    for (const std::string& line : g_logs) {
+                        if (line.find("ready: slot") != std::string::npos) {
+                            ready = true;
+                            break;
+                        }
+                    }
+                }
+                if (ready || f >= frames - 20) {
+                    k.sent = true;
+                    std::lock_guard lock(g_keyMutex);
+                    if (g_keyFn) g_keyFn(g_keyUser, k.vk, 1, 0);
+                }
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(sleepMs));
+        if (simulateCrash && f >= 20) {
+            bool sawNatives = false;
+            {
+                std::lock_guard lock(g_logMutex);
+                for (const std::string& line : g_logs) {
+                    if (line.find("natives: all present") != std::string::npos) {
+                        sawNatives = true;
+                        break;
+                    }
+                }
+            }
+            if (sawNatives) {
+                std::cout << std::flush;
+#if defined(_WIN32)
+                TerminateProcess(GetCurrentProcess(), 0u);
+#else
+                std::_Exit(0);
+#endif
+            }
+        }
+    }
+
+    if (simulateCrash) {
+        std::cerr << "vise_sim: simulate-crash never saw natives check\n";
+        return 1;
     }
 
     {
@@ -326,6 +383,15 @@ int main(int argc, char** argv) {
         if (!found) {
             std::cerr << "vise_sim: MISSING expected log text: \"" << exp << "\"\n";
             ++failures;
+        }
+    }
+    for (const std::string& bad : forbids) {
+        for (const std::string& line : g_logs) {
+            if (line.find(bad) != std::string::npos) {
+                std::cerr << "vise_sim: FORBIDDEN log text present: \"" << bad << "\"\n";
+                ++failures;
+                break;
+            }
         }
     }
     return failures == 0 ? 0 : 1;

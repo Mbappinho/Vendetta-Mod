@@ -28,6 +28,13 @@ public sealed class SaveFile
 
     public int MinuteOfDay { get; set; }
 
+    /// <summary>Player coordinates when the save was written, used to recognise which slot the game loaded.</summary>
+    public float? PlayerX { get; set; }
+
+    public float? PlayerY { get; set; }
+
+    public float? PlayerZ { get; set; }
+
     /// <summary>
     /// Added to the game's day so that the mod's calendar never goes back, even when the player
     /// loads an older game save.
