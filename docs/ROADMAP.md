@@ -1,6 +1,6 @@
 # Vendetta — Roadmap
 
-![Release](https://img.shields.io/badge/release-v0.2.0_pre--release-0ea5e9?style=flat-square)
+![Release](https://img.shields.io/badge/release-v0.2.1_pre--release-0ea5e9?style=flat-square)
 ![Active Phase](https://img.shields.io/badge/active-Phase_1_World_Presence-2563eb?style=flat-square)
 ![Simulator](https://img.shields.io/badge/simulator-16%2F16_invariants-16a34a?style=flat-square)
 ![Game Build](https://img.shields.io/badge/GTA_6-1.0.2.1_(1794606036)-64748b?style=flat-square)

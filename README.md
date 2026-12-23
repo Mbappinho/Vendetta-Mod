@@ -2,7 +2,7 @@
 
 A free, single-player mod for **GTA 6**: generic enemies who survive a fight become **named rivals**. They remember you, keep their scars, climb the ranks and come back for revenge.
 
-> **Status: in development, unstable (0.2.0 pre-release).** Playable on GTA 6 version 1.0.2.1 with **[VISE](https://github.com/letilav0/VISE) v0.9.7+ (official active target)**. ScriptHook VI v0.8.1 remains frozen as a legacy target (ABI 4). Feedback, issues and pull requests are welcome.
+> **Status: in development, unstable (`0.2.1` pre-release — development & testing build, not ready for normal gameplay yet).** Playable for testing on GTA 6 version 1.0.2.1 with **[VISE](https://github.com/letilav0/VISE) v0.9.7+ (official active target)**. ScriptHook VI v0.8.1 remains frozen as a legacy target (ABI 4). Published primarily to help developers and testers verify compatibility and gather logs/traces. Feedback, issues and pull requests are welcome. See **[docs/ROADMAP.md](docs/ROADMAP.md)** for what is implemented and what is still missing.
 
 **To play, read [docs/INSTALL.md](docs/INSTALL.md)** and download the latest [release](https://github.com/Mbappinho/Vendetta-Mod/releases).
 
@@ -32,7 +32,7 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md), what the code actually d
 | `data/` | Factions, traits, names, balancing, rivals' lines and GTA 6 settings in JSON, editable without recompiling. |
 | `docs/` | Install guide, design, architecture, progress and roadmap. |
 
-## What the mod does in game (0.2.0)
+## What the mod does in game (0.2.1)
 
 - A gang enemy who survives a fight badly wounded can become a named rival, and keeps their own face: the rival who comes back is the same person.
 - Rivals come back for revenge with an escort, introduced by a card (name, rank, scars, what they hold against you).
