@@ -1592,7 +1592,7 @@ bool CompatibleViseHost(const vise_host_api_v1* api) {
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* api, vise_plugin_info_v1* info) {
     if (!CompatibleViseHost(api)) return VISE_ERR_ABI_MISMATCH;
     if (info) {
-        vise::fill_info(info, "Vendetta", "0.2.0", "Mbappinho");
+        vise::fill_info(info, "Vendetta", "0.2.1", "Mbappinho");
     }
     g_host = vise::Host(api);
     g_stop = false;

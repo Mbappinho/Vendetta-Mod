@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1 (pre-release, 2026-12-24)
+
+Phase 0 foundation complete (100%, 9/9) and verified in game on GTA 6 1.0.2.1 with VISE v0.9.7+ (`14/14` automated checks). Development/testing build, not intended for normal gameplay yet.
+
 ### Added
 - Modular runtime configuration (`Core`, `Adapter`, `data/gta6.json`): added `modules` toggles (`genesis`, `simulation`, `encounters`, `policeRival`, `notifications`, `journal`, all defaulting to `true` for backward compatibility and validated strictly against `null`/unknown keys), `EngineOptions.Notifications`/`Journal`, startup logging of disabled modules, `Texts.Gate` FR/EN labels for `Disabled` and `Busy`, and `RuntimeOptions.ForceAllModules` (used by `SelfTest` and `InGameTest`). Turning `notifications` off mutes gameplay toasts while keeping manual `F7` status and critical save/startup alerts visible.
 - Complete FR/EN localization (`Core`, `Adapter`, `data`): added optional localized `displayNames`, `flavors`, and rank `names` to `data/factions.json`, `nicknamesByLanguage` (`en`) to `data/names.json`, `LocalizedDisplayName`/`LocalizedFlavor`/`LocalizedName`/`NicknamesFor` helpers and validation in `DataValidator`, `Language` propagation through `EngineOptions`, `GenesisService`, `NameGenerator`, `RivalCardBuilder`, `VendettaEngine.NewGame`, and `VendettaHost`, and full English translations in `Texts` (intro cards, ready notice, rival creation, encounter endings, persistence notices, status overlay, director gates, and generic startup/save error alerts that no longer hardcode `shvi.log`). Default language remains `fr`.
