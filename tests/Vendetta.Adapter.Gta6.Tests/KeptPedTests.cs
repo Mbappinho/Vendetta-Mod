@@ -248,4 +248,70 @@ public class KeptPedTests
         Assert.Equal(0, bringFail.Bridge.KeptCount);
         Assert.Contains(bringFail.Host.Of(CommandKind.Delete), c => c.Ped == 8);
     }
+
+    [Fact]
+    public void A_brought_ped_does_not_flee_on_the_stale_pre_bring_snapshot_or_delayed_refresh()
+    {
+        Rig rig = Born_from(7, out PedSnapshot source);
+        source.Health = 0.03f;
+        rig.Step();
+        Assert.True(rig.Bridge.Keep(1, new PedHandle(7), "SARC0001"));
+        source.Flags &= ~PedFlags.OnScreen;
+        source.Position = new Vec3(120, 0, 0);
+        rig.Step();
+        Assert.True(rig.Bridge.IsKeptHidden(1));
+
+        SquadRequest request = Return(1);
+        request.FleeHealthRatio = 0.25;
+        SpawnedSquad squad = rig.Bridge.SpawnSquad(request)!;
+
+        // Same snapshot as before Bring: Inspect and Tend must ignore stale health/position.
+        PedInfo info = rig.Bridge.Inspect(squad.Rival)!;
+        Assert.Equal(1f, info.HealthRatio);
+        Assert.Equal(new Vec3(60, 0, 0), info.Position);
+        rig.Bridge.Tend();
+        Assert.Empty(rig.Host.Of(CommandKind.Flee));
+
+        // Delayed watch-fiber snapshot still reporting 3% health within BringGraceMilliseconds.
+        rig.Host.Peds[7].Health = 0.03f;
+        rig.Step(250);
+        Assert.Empty(rig.Host.Of(CommandKind.Flee));
+
+        // Fresh snapshot arrives with restored health, then the rival is genuinely wounded.
+        rig.Host.Peds[7].Health = 1f;
+        rig.Step(250);
+        Assert.Empty(rig.Host.Of(CommandKind.Flee));
+
+        rig.Host.Peds[7].Health = 0.15f;
+        rig.Step(250);
+        Assert.Single(rig.Host.Of(CommandKind.Flee), c => c.Ped == 7);
+    }
+
+    [Fact]
+    public void A_brought_ped_eventually_allows_flee_after_bring_grace_if_health_stays_low()
+    {
+        Rig rig = Born_from(7, out PedSnapshot source);
+        source.Health = 0.03f;
+        rig.Step();
+        Assert.True(rig.Bridge.Keep(1, new PedHandle(7), "SARC0001"));
+        source.Flags &= ~PedFlags.OnScreen;
+        source.Position = new Vec3(120, 0, 0);
+        rig.Step();
+
+        SquadRequest request = Return(1);
+        request.FleeHealthRatio = 0.25;
+        rig.Bridge.SpawnSquad(request);
+        rig.Host.Peds[7].Health = 0.03f;
+
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Step(250);
+        }
+
+        Assert.Empty(rig.Host.Of(CommandKind.Flee));
+
+        // Reaching BringGraceMilliseconds (1500 ms): flee is no longer blocked forever.
+        rig.Step(250);
+        Assert.Single(rig.Host.Of(CommandKind.Flee), c => c.Ped == 7);
+    }
 }

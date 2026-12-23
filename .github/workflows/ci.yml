@@ -84,3 +84,49 @@ jobs:
             build/gta6/shvi/plugins/vendetta/Vendetta.Native.dll
             build/gta6/shvi/plugins/vendetta/data/*.json
           if-no-files-found: error
+
+  vise-gta6-linux:
+    # Official native VISE plugin (vendetta_vise.so) on Linux with the real NativeAOT core and offline vise_sim.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: NativeAOT tools
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Native core
+        run: dotnet publish src/Vendetta.Native -c Release -r linux-x64 -o build/native
+      - name: Configure
+        run: cmake -S adapters/vise-gta6 -B build/vise -DCMAKE_BUILD_TYPE=Release -DVENDETTA_NATIVE_DIR="$PWD/build/native"
+      - name: Build
+        run: cmake --build build/vise --parallel
+      - name: Test (VISE simulator)
+        run: ctest --test-dir build/vise --output-on-failure
+
+  vise-gta6-windows:
+    # Official native VISE plugin (vendetta_vise.asi) and the vendetta\ folder (native core and data).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Native core
+        run: dotnet publish src/Vendetta.Native -c Release -r win-x64 -o build/native
+      - name: Configure
+        run: cmake -S adapters/vise-gta6 -B build/vise -A x64 -DVENDETTA_NATIVE_DIR="${{ github.workspace }}/build/native"
+      - name: Build
+        run: cmake --build build/vise --config Release --parallel
+      - name: Test (VISE simulator)
+        run: ctest --test-dir build/vise -C Release --output-on-failure
+      - name: Vendetta VISE mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendetta-vise-gta6
+          path: |
+            build/vise/vise/plugins/vendetta_vise.asi
+            build/vise/vise/plugins/vendetta_vise.pdb
+            build/vise/vise/plugins/vendetta/Vendetta.Native.dll
+            build/vise/vise/plugins/vendetta/data/*.json
+          if-no-files-found: error

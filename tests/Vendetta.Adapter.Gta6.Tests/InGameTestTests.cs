@@ -70,22 +70,25 @@ public class InGameTestTests : IDisposable
         _output.WriteLine(test.Report());
         Assert.True(test.Finished);
         Assert.Equal(0, test.Failures);
-        Assert.Equal(12, test.Steps.Count);
+        Assert.Equal(14, test.Steps.Count);
         Assert.True(wasInvincible);
         Assert.False(host.PlayerInvincible);
         Assert.Single(host.Of(CommandKind.SpawnAmbient));
         Assert.Contains(host.Logs, l => l.StartsWith("[test] rival created: ", StringComparison.Ordinal));
         Assert.True(File.Exists(Path.Combine(_mod, InGameTest.SaveFolderName, InGameTest.Slot + ".vendetta.json")));
-        Assert.Contains("12/12 étapes OK", test.Report());
+        Assert.Contains("14/14 étapes OK", test.Report());
 
         // The rival talked in the game's subtitles, in French, "Name: line".
         Assert.NotEmpty(host.Subtitles);
         Assert.All(host.Subtitles, l => Assert.Contains(": ", l));
 
-        // The rival came back as the very ped he was born from, filmed at his birth and at his return.
+        // The rival came back as the very ped he was born from, filmed at his birth and at his return,
+        // and never fled spuriously after Bring.
         long enemy = host.Of(CommandKind.Keep).Single().Ped;
         Assert.Contains(host.Of(CommandKind.Hide), c => c.Ped == enemy);
-        Assert.Contains(host.Of(CommandKind.Bring), c => c.Ped == enemy);
+        int bringIndex = host.Commands.FindIndex(c => c.Kind == CommandKind.Bring && c.Ped == enemy);
+        Assert.True(bringIndex >= 0);
+        Assert.DoesNotContain(host.Commands.Skip(bringIndex + 1), c => c.Kind == CommandKind.Flee && c.Ped == enemy);
         Assert.Equal(2, host.Of(CommandKind.Film).Count());
         Assert.Empty(host.Kept);
     }

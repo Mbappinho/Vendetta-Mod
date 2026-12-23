@@ -81,6 +81,10 @@ public sealed class InGameTest
     private long _filmedReturnAtMs = -1;
     private bool _keptAtBirth;
     private bool _filmedSpawn;
+    private long _returnRivalPed;
+    private bool _fleeSentToReturnedRival;
+    private float _maxReturnedHealth;
+    private bool _returnBehaviorChecked;
 
     public InGameTest(IGta6Host host, string dataDirectory, string modFolder)
     {
@@ -90,6 +94,7 @@ public sealed class InGameTest
         }
 
         _host = new RecordingHost(host);
+        _host.CommandSent += OnCommandSent;
         _saveDirectory = Path.Combine(modFolder ?? throw new ArgumentNullException(nameof(modFolder)), SaveFolderName);
         if (Directory.Exists(_saveDirectory))
         {
@@ -345,6 +350,10 @@ public sealed class InGameTest
                     Check(_rival != null && string.Equals(spawned, _rival.Appearance.ModelKey, StringComparison.OrdinalIgnoreCase),
                         "il revient avec son modèle de naissance (" + spawned + ")");
                     long back = _runtime.Vendetta.Engine?.Director.Current?.RivalPed.Value ?? 0;
+                    _returnRivalPed = back;
+                    _fleeSentToReturnedRival = false;
+                    _maxReturnedHealth = 0f;
+                    _returnBehaviorChecked = false;
                     if (_keptAtBirth)
                     {
                         Check(back == _enemy && _runtime.Bridge.LastRivalWasKept,
@@ -374,6 +383,11 @@ public sealed class InGameTest
                 }
 
                 PedSnapshot? rival = s.Find(current.RivalPed.Value);
+                if (rival != null && rival.IsAlive)
+                {
+                    _maxReturnedHealth = Math.Max(_maxReturnedHealth, rival.Health);
+                }
+
                 bool close = rival != null && rival.Position.DistanceTo(s.Player) <= KillDistance;
                 if ((close || inStage > ContactTimeoutMilliseconds) && _filmedReturnAtMs < 0 && rival != null && rival.IsAlive)
                 {
@@ -389,6 +403,7 @@ public sealed class InGameTest
 
                 if (close || inStage > ContactTimeoutMilliseconds)
                 {
+                    CheckReturnBehavior();
                     _host.Log("in-game test: the rival is killed " + (rival == null ? "(not seen yet)" : Math.Round(rival.Position.DistanceTo(s.Player)) + " m away"));
                     HostResult kill = Send(new HostCommand { Kind = CommandKind.SetHealth, Ped = current.RivalPed.Value, I0 = 0 });
                     if (!kill.Ok)
@@ -412,6 +427,7 @@ public sealed class InGameTest
             case Stage.WaitEnd:
                 if (_encounterEnded != null)
                 {
+                    CheckReturnBehavior();
                     EncounterOutcome outcome = _encounterEnded.Report.Outcome;
                     Check(outcome == EncounterOutcome.RivalKilled || outcome == EncounterOutcome.RivalCheatedDeath,
                         "la rencontre se termine (" + Seconds(inStage) + ") : " + outcome
@@ -419,6 +435,11 @@ public sealed class InGameTest
                     Check(_host.Subtitles.Count > 0, _host.Subtitles.Count > 0
                         ? "le rival parle dans les sous-titres (" + _host.Subtitles.Count + " réplique" + (_host.Subtitles.Count > 1 ? "s" : string.Empty) + ") : « " + string.Join(" » puis « ", _host.Subtitles) + " »"
                         : "le rival n'a rien dit (ni à son retour, ni en mourant)", "taunt", "subtitle");
+                    bool hasBirthNotice = _host.Notifications.Any(n => n.IndexOf("survécu", StringComparison.OrdinalIgnoreCase) >= 0);
+                    bool hasIntroNotice = _rival != null && _host.Notifications.Any(n => n.IndexOf(_rival.Name.ToString(), StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf('|') >= 0);
+                    Check(hasBirthNotice && hasIntroNotice, hasBirthNotice && hasIntroNotice
+                        ? "les notifications en jeu sont affichées (naissance et carte de retour)"
+                        : "notifications manquantes (naissance : " + (hasBirthNotice ? "oui" : "non") + ", carte de retour : " + (hasIntroNotice ? "oui" : "non") + ")", "message:");
                     _runtime.Bridge.Push(new GameSaved { SlotKey = Slot });
                     Enter(Stage.WaitSave, now);
                 }
@@ -705,6 +726,28 @@ public sealed class InGameTest
         }
     }
 
+    private void OnCommandSent(HostCommand command)
+    {
+        if (_stage == Stage.WaitContact && _returnRivalPed > 0 && command.Kind == CommandKind.Flee && command.Ped == _returnRivalPed)
+        {
+            _fleeSentToReturnedRival = true;
+        }
+    }
+
+    private void CheckReturnBehavior()
+    {
+        if (_returnBehaviorChecked)
+        {
+            return;
+        }
+
+        _returnBehaviorChecked = true;
+        bool ok = !_fleeSentToReturnedRival && _maxReturnedHealth >= 0.8f;
+        Check(ok, ok
+            ? "le rival revient en pleine santé (" + Math.Round(_maxReturnedHealth * 100.0) + " %) et attaque sans fuir"
+            : "comportement anormal au retour (santé max " + Math.Round(_maxReturnedHealth * 100.0) + " %, fuite ordonnée : " + (_fleeSentToReturnedRival ? "oui" : "non") + ")", "flees", "brought back");
+    }
+
     private void Enter(Stage stage, long now)
     {
         _stage = stage;
@@ -769,11 +812,20 @@ public sealed class InGameTest
         /// <summary>Rivals' lines sent to the subtitles during the test.</summary>
         public List<string> Subtitles { get; } = new List<string>();
 
+        /// <summary>Notifications shown during the test.</summary>
+        public List<string> Notifications { get; } = new List<string>();
+
+        public event Action<HostCommand>? CommandSent;
+
         public bool ShouldStop => _inner.ShouldStop;
 
         public WorldSnapshot? ReadSnapshot() => _inner.ReadSnapshot();
 
-        public HostResult Send(HostCommand command, int timeoutMilliseconds) => _inner.Send(command, timeoutMilliseconds);
+        public HostResult Send(HostCommand command, int timeoutMilliseconds)
+        {
+            CommandSent?.Invoke(command);
+            return _inner.Send(command, timeoutMilliseconds);
+        }
 
         public void Log(string message)
         {
@@ -786,7 +838,11 @@ public sealed class InGameTest
             _inner.Log(message.StartsWith("in-game test", StringComparison.Ordinal) ? message : "[test] " + message);
         }
 
-        public void Notify(string message, int durationMilliseconds) => _inner.Notify(message, durationMilliseconds);
+        public void Notify(string message, int durationMilliseconds)
+        {
+            Notifications.Add(message);
+            _inner.Notify(message, durationMilliseconds);
+        }
 
         public void Subtitle(string line, int durationMilliseconds)
         {
