@@ -93,6 +93,10 @@ public sealed class Gta6Config
     /// <summary>Rivals talk: one line in the game's subtitles when they come back and at key moments of the fight.</summary>
     public bool Taunts { get; set; } = true;
 
+    /// <summary>Runtime subsystem toggles. Turning one off keeps the saved state intact.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Include)]
+    public ModuleToggles Modules { get; set; } = new ModuleToggles();
+
     /// <summary>Key that shows the mod's status: "F1" to "F24", or a Windows virtual-key code ("0x76").</summary>
     public string StatusKey { get; set; } = "F7";
 
@@ -192,6 +196,11 @@ public sealed class Gta6Config
             errors.Add(FileName + ": downHealth must be between 0 and 1, and downSeconds positive.");
         }
 
+        if (config.Modules == null)
+        {
+            errors.Add(FileName + ": modules cannot be null.");
+        }
+
         if (errors.Count > 0)
         {
             throw new DataValidationException(errors);
@@ -281,6 +290,58 @@ public sealed class Gta6Config
                 errors.Add(FileName + ": \"" + value + "\" in " + field + " is not a hash of 8 hexadecimal digits.");
             }
         }
+    }
+}
+
+/// <summary>Runtime subsystem toggles under "modules" in gta6.json. All default to true.</summary>
+public sealed class ModuleToggles
+{
+    public bool Genesis { get; set; } = true;
+
+    public bool Simulation { get; set; } = true;
+
+    public bool Encounters { get; set; } = true;
+
+    public bool PoliceRival { get; set; } = true;
+
+    public bool Notifications { get; set; } = true;
+
+    public bool Journal { get; set; } = true;
+
+    public List<string> DisabledNames()
+    {
+        var disabled = new List<string>();
+        if (!Genesis)
+        {
+            disabled.Add("genesis");
+        }
+
+        if (!Simulation)
+        {
+            disabled.Add("simulation");
+        }
+
+        if (!Encounters)
+        {
+            disabled.Add("encounters");
+        }
+
+        if (!PoliceRival)
+        {
+            disabled.Add("policeRival");
+        }
+
+        if (!Notifications)
+        {
+            disabled.Add("notifications");
+        }
+
+        if (!Journal)
+        {
+            disabled.Add("journal");
+        }
+
+        return disabled;
     }
 }
 

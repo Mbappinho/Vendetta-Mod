@@ -26,8 +26,8 @@ public sealed class RivalCardBuilder
         {
             RivalId = rival.Id,
             Name = rival.Name.ToString(),
-            RankName = faction != null && rival.Rank >= 1 && rival.Rank <= faction.Ranks.Count ? faction.RankAt(rival.Rank).Name : string.Empty,
-            FactionName = faction?.DisplayName ?? rival.FactionId,
+            RankName = faction != null && rival.Rank >= 1 && rival.Rank <= faction.Ranks.Count ? faction.RankAt(rival.Rank).LocalizedName(Language) : string.Empty,
+            FactionName = faction?.LocalizedDisplayName(Language) ?? rival.FactionId,
             KnownTraits = rival.RevealedTraits.Select(TraitName).ToList(),
             Scars = rival.Scars.Select(s => s.Cause).ToList(),
         };

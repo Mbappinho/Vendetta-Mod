@@ -16,7 +16,7 @@ Target: GTA 6 build `1794606036` (1.0.2.1), ScriptHook VI v0.8.1. On another bui
 - The rival talks, in the game's own subtitles at the bottom of the screen ("Name: line", the name in colour): when he comes back (about what you did to him last time), when he is badly hurt, and when he flees, kills you or dies. His tone comes from his traits (boastful, brutal, cold, grudging or plain); the 45 lines, in French and English, are in `data\taunts.json`. If the game's subtitles cannot be reached, the line goes to the help bubble.
 - **F7** (configurable: `statusKey`) shows the status: number of rivals, mod day, next encounter, slot.
 
-In-game texts are in French for now; `shvi.log` lines are in English.
+In-game texts are localized in French (`fr`, default) and English (`en`); `shvi.log` lines are in English.
 
 Not yet: map icons, rival cop, zones and street names (lines that name a street give way to a plain line), conversation gestures and voices for the taunts, rivals' weapons and vehicles.
 
@@ -33,7 +33,7 @@ shvi\plugins\
     saves\       created by the mod: its saves, one per slot
 ```
 
-Step-by-step instructions, ScriptHook VI included, are in [`docs/INSTALL.md`](../../docs/INSTALL.md). The `Vendetta-<version>-gta6.zip` of a [release](https://github.com/Mbappinho/Vendetta-Mod/releases) (or the CI's `vendetta-gta6` artifact, Actions tab of a pull request or of `main`) contains exactly this tree: unzip it directly into `shvi\plugins\`, without creating a subfolder (otherwise `shvi.log` says `no plugins` and nothing starts). To update, replace `vendetta.asi`, `Vendetta.Native.dll` and the files in `data\` with the game closed, keeping your own `gta6.json` (only add the new fields to it). The full native table is needed: use the `1794606036.json` attached to the release (the same as `extras\native_table_full.json` in the ScriptHook VI zip) in place of `shvi\natives\1794606036.json`.
+The CI's `vendetta-gta6` artifact (Actions tab of the pull request or of `main`) contains exactly this tree: unzip it directly into `shvi\plugins\`, without creating a subfolder (otherwise `shvi.log` says `no plugins` and nothing starts). On every merge to `main`, CI also pushes the same tree (without the `.pdb`, with a `COMMIT` file) to the `builds-gta6` branch, a single commit overwritten each time: it is the latest version, available through git without going through the Actions tab. To update, replace `vendetta.asi`, `Vendetta.Native.dll` and the files in `data\` with the game closed, keeping your own `gta6.json` (only add the new fields to it). As for the probe, the full native table is needed: copy `extras\native_table_full.json` from the ScriptHook VI zip in place of `shvi\natives\1794606036.json`.
 
 To uninstall, delete `vendetta.asi` and the `vendetta\` folder. The mod writes nothing to the game's saves.
 
@@ -44,7 +44,7 @@ To uninstall, delete `vendetta.asi` and the `vendetta\` folder. The mod writes n
 | `preset` | `normal` | Preset from `balance.json`. `normal` to play. `test`: mod day of 10 game minutes, short warm-up and breaks, survival always kept, desire threshold at 20, forgetting 10 times slower (0.05 hate point per mod day) so that a rival stays motivated for several hours of play, to see a rival come back within a few minutes. |
 | `savesFolder` | empty | The game's `saves` folder (the `SARC00NN` folders are searched below it). Write the path with `/` or `\\`. Empty: a single story, under the `default` slot. |
 | `characters` | `P1` and `P2` empty | Model of each protagonist (hash as 8 hex digits). Empty: the first model seen is P1, the next one P2, remembered in `saves\gta6-characters.json`. |
-| `maskKits` | `CB02BF1C` | Equipped kits that hide the face (found in game): the hate then goes to the masked player. |
+| `maskKits` | `CB02BF1C` | Equipped kits that hide the face (found by the probe): the hate then goes to the masked player. |
 | `storyScripts` | `EF4199F8` | Game scripts that mean "mission in progress". |
 | `policeGroups` | empty | Police relationship groups, never counted as a gang. |
 | `unknownEnemyFaction` | `saltwater_kings` | Faction given to an enemy that the `gta6` keys of `factions.json` do not recognise, if they fight you with no wanted level. `null`: those enemies are ignored. Until the real gangs are mapped. |
@@ -56,14 +56,15 @@ To uninstall, delete `vendetta.asi` and the `vendetta\` folder. The mod writes n
 | `fightEndSeconds` | 10 | A fight ends after this time with nobody fighting you. |
 | `downHealth` | 0.2 | A game enemy at or under this share of their health who stays where they fell for `downSeconds` is down: out of the fight, alive (the game leaves them "in combat" for good). |
 | `downSeconds` | 8 | How long a badly hurt enemy must stay in place to count as down. |
-| `language` | `fr` | Language of the rivals' lines and of the trait names on the intro card: `fr` or `en`. |
+| `language` | `fr` | Language of in-game texts, trait/rank/faction names, nicknames and rivals' lines: `fr` or `en`. |
 | `taunts` | `true` | Rivals talk in the game's subtitles. `false` silences them. |
+| `modules` | all `true` | Runtime subsystem toggles (`genesis`, `simulation`, `encounters`, `policeRival`, `notifications`, `journal`). Turning one off keeps saved state intact; manual `F7` status and critical save/startup alerts stay visible when `notifications` is `false`. |
 | `statusKey` | `F7` | Key that shows the mod's status: `F1` to `F24`, or a Windows virtual key code (`0x24`). Avoid F10, which opens the overlay of some compatibility layers. |
 | `recordTrace` | `false` | Records what the plugin sees and does (snapshots with peds, commands, log lines) to `vendetta\traces\trace-YYYYMMDD-HHMMSS.jsonl`, to replay a scene offline. At most 20 MB per session, the last 3 sessions kept. Turn it on to report a bug. |
 
 The `gta6` keys of each faction in `factions.json` (`groups`, `models`, `spawnModels`) say which gang a ped belongs to and which models to spawn. Both gangs use `ie_gange_m_00` for now.
 
-**A rival keeps his face.** In GTA 6 a model is a population of faces, and no native reads or copies a face: a test run in game (2026-12-17) showed that a new ped of the same model key is another person. So the rival keeps the very ped he was born from (`keepRivalPeds`). Once you are away from it (out of sight and `despawnDistance` away), that ped is hidden 150 m under where it stood, frozen, invincible and invisible, and made a mission entity so that the game does not clean it up. For his next encounter it is brought back behind the camera, healed and tuned like a spawned rival; if he survives, it is hidden again instead of being removed. His escort stays new peds of his gang. At most `maxKeptPeds` (5) are kept; past that, the one kept longest is let go. After a restart of the game (or if the game removed the ped), the rival comes back with the model of the ped he was born from, without a message: by its name when ScriptHook VI knows it, otherwise by the whole 64-bit model key the plugin reads (most passers-by). His face and outfit then differ: the game picks a new person of the model each time.
+**A rival keeps his face.** In GTA 6 a model is a population of faces, and no native reads or copies a face: the probe's ninth run (2026-12-17) showed that a new ped of the same model key is another person. So the rival keeps the very ped he was born from (`keepRivalPeds`). Once you are away from it (out of sight and `despawnDistance` away), that ped is hidden 150 m under where it stood, frozen, invincible and invisible, and made a mission entity so that the game does not clean it up. For his next encounter it is brought back behind the camera, healed and tuned like a spawned rival; if he survives, it is hidden again instead of being removed. His escort stays new peds of his gang. At most `maxKeptPeds` (5) are kept; past that, the one kept longest is let go. After a restart of the game (or if the game removed the ped), the rival comes back with the model of the ped he was born from, without a message: by its name when ScriptHook VI knows it, otherwise by the whole 64-bit model key the plugin reads (most passers-by). His face and outfit then differ: the game picks a new person of the model each time.
 
 ## Testing in game
 
@@ -92,7 +93,7 @@ The test plays with the `test` preset whatever `gta6.json` says, on a story of i
 
 With `recordTrace` on, each session leaves a trace in `vendetta\traces\`. `dotnet run --project src/Vendetta.Replay -- <trace.jsonl> [--original] [--grep text]` plays it through today's adapter and core (throwaway saves) and prints what the adapter writes; `--original` also prints the lines written in game. A fix to what the mod reads from the game (the end of a fight, a ped's faction) can then be checked on the real scene without playing it again. A snapshot is kept when it shows peds or the player's state changes, otherwise every 10 s; commands are answered as in the recording, and a spawn the recording never saw fails.
 
-`tools/shvi_log_summary.py <shvi.log>` sums up a session: start, in-game test, rivals and encounters, the last fight lines, errors (`--since HH:MM` to start at a time, `--all` for every fight line).
+`tools/shvi_log_summary.py <shvi.log>` sums up a session: start, in-game test, probe verdict, rivals and encounters, the last fight lines, errors (`--since HH:MM` to start at a time, `--all` for every fight line).
 
 ## How it works
 

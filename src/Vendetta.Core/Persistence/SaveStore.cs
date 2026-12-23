@@ -2,8 +2,42 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Vendetta.Core.Persistence;
+
+/// <summary>Lightweight header read from a Vendetta save file to identify which slot the game loaded.</summary>
+public sealed class SaveFingerprint
+{
+    public string SlotKey { get; set; } = string.Empty;
+
+    public int GameDay { get; set; }
+
+    public int MinuteOfDay { get; set; }
+
+    public float? PlayerX { get; set; }
+
+    public float? PlayerY { get; set; }
+
+    public float? PlayerZ { get; set; }
+
+    public DateTime LastWriteUtc { get; set; }
+
+    public bool HasPosition => PlayerX.HasValue && PlayerY.HasValue && PlayerZ.HasValue;
+}
+
+/// <summary>Result of matching the player's current clock and position against existing Vendetta saves.</summary>
+public sealed class SlotMatch
+{
+    public string SlotKey { get; set; } = string.Empty;
+
+    public bool MatchedByPosition { get; set; }
+
+    public float PositionDistance { get; set; }
+
+    public int ClockMinutesDiff { get; set; }
+}
 
 /// <summary>Where a load came from.</summary>
 public enum LoadSource
@@ -154,6 +188,112 @@ public sealed class SaveStore
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reads lightweight clock/position fingerprints from valid main save files (*.vendetta.json).
+    /// Backups, corrupt/temp files, wrong formats and newer schemas are skipped without throwing.
+    /// </summary>
+    public List<SaveFingerprint> ListFingerprints(int maxSchemaVersion = SaveFile.CurrentSchemaVersion)
+    {
+        var results = new List<SaveFingerprint>();
+        if (!System.IO.Directory.Exists(Directory))
+        {
+            return results;
+        }
+
+        string[] files;
+        try
+        {
+            files = System.IO.Directory.GetFiles(Directory, "*" + Extension);
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            return results;
+        }
+
+        foreach (string path in files)
+        {
+            string fileName = Path.GetFileName(path);
+            if (!fileName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                string json = File.ReadAllText(path, Utf8);
+                JObject? root;
+                using (var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, FloatParseHandling = FloatParseHandling.Double })
+                {
+                    root = JToken.ReadFrom(reader) as JObject;
+                }
+
+                if (root == null || !string.Equals((string?)root["format"], SaveFile.FileFormat, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                JToken? versionToken = root["schemaVersion"];
+                long rawVersion = versionToken?.Type == JTokenType.Integer ? (long)versionToken : 0;
+                if (rawVersion < 1 || rawVersion > maxSchemaVersion)
+                {
+                    continue;
+                }
+
+                string stem = fileName.Substring(0, fileName.Length - Extension.Length);
+                string slotKey = (string?)root["slotKey"] ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(slotKey))
+                {
+                    slotKey = stem;
+                }
+
+                float? x = ReadFiniteFloat(root["playerX"]);
+                float? y = ReadFiniteFloat(root["playerY"]);
+                float? z = ReadFiniteFloat(root["playerZ"]);
+                if (!x.HasValue || !y.HasValue || !z.HasValue)
+                {
+                    x = y = z = null;
+                }
+
+                results.Add(new SaveFingerprint
+                {
+                    SlotKey = SaveStore.SanitizeSlot(slotKey),
+                    GameDay = ReadInt(root["gameDay"]),
+                    MinuteOfDay = ReadInt(root["minuteOfDay"]),
+                    PlayerX = x,
+                    PlayerY = y,
+                    PlayerZ = z,
+                    LastWriteUtc = File.GetLastWriteTimeUtc(path),
+                });
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is FormatException || ex is OverflowException)
+            {
+                // Skip unreadable or damaged save files.
+            }
+        }
+
+        return results;
+    }
+
+    private static int ReadInt(JToken? token) =>
+        token != null && token.Type == JTokenType.Integer ? (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, (long)token)) : 0;
+
+    private static float? ReadFiniteFloat(JToken? token)
+    {
+        if (token == null || (token.Type != JTokenType.Float && token.Type != JTokenType.Integer))
+        {
+            return null;
+        }
+
+        double v = (double)token;
+        if (double.IsNaN(v) || double.IsInfinity(v))
+        {
+            return null;
+        }
+
+        float f = (float)v;
+        return float.IsNaN(f) || float.IsInfinity(f) ? (float?)null : f;
     }
 
     /// <summary>

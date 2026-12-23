@@ -55,6 +55,34 @@ public class VendettaEngineTests
     }
 
     [Fact]
+    public void New_game_and_rival_cards_respect_english_language()
+    {
+        GameData data = TestData.Load();
+        VendettaEngine engine = VendettaEngine.NewGame(data, data.Balance.Resolve(), 99UL, 0, "en");
+
+        Assert.Equal("en", engine.Genesis.Language);
+        Assert.Equal("en", engine.Taunts.Language);
+        Assert.Equal("en", engine.Cards.Language);
+
+        List<RivalCreated> created = engine.DrainOutbox().OfType<RivalCreated>().ToList();
+        foreach (RivalCreated item in created)
+        {
+            Rival boss = item.Result.Rival;
+            NamePool pool = data.Names.PoolFor(boss.FactionId)!;
+            Assert.Contains(boss.Name.Nickname, pool.NicknamesFor("en"));
+            Assert.DoesNotContain(boss.Name.Nickname, pool.NicknamesFor("fr"));
+
+            RivalCard card = engine.Cards.Build(boss, 0);
+            Assert.Equal("Boss", card.RankName);
+        }
+
+        Rival cop = new Rival { Id = 999, FactionId = "law", Rank = 3, Name = new RivalName { First = "Ray", Nickname = "Radar", Last = "Hale" } };
+        RivalCard copCard = engine.Cards.Build(cop, 0);
+        Assert.Equal("Detective", copCard.RankName);
+        Assert.Equal("Law Enforcement", copCard.FactionName);
+    }
+
+    [Fact]
     public void The_first_update_starts_the_warmup()
     {
         VendettaEngine engine = NewEngine();

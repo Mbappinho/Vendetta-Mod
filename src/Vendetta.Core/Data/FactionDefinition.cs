@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using Vendetta.Core.Model;
@@ -9,6 +10,9 @@ public sealed class RankDefinition
     public string Id { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>Optional localized rank names keyed by language code (e.g. "fr", "en").</summary>
+    public Dictionary<string, string>? Names { get; set; }
 
     public int Slots { get; set; }
 
@@ -30,6 +34,8 @@ public sealed class RankDefinition
 
     /// <summary>Base combat strength before traits and scars.</summary>
     public int BasePower { get; set; } = 5;
+
+    public string LocalizedName(string? language) => LocalizedText.Pick(Names, language, Name);
 }
 
 public sealed class FactionDefinition
@@ -38,9 +44,15 @@ public sealed class FactionDefinition
 
     public string DisplayName { get; set; } = string.Empty;
 
+    /// <summary>Optional localized display names keyed by language code (e.g. "fr", "en").</summary>
+    public Dictionary<string, string>? DisplayNames { get; set; }
+
     public RivalKind Kind { get; set; }
 
     public string? Flavor { get; set; }
+
+    /// <summary>Optional localized flavor descriptions keyed by language code (e.g. "fr", "en").</summary>
+    public Dictionary<string, string>? Flavors { get; set; }
 
     public List<string> Zones { get; set; } = new List<string>();
 
@@ -74,6 +86,62 @@ public sealed class FactionDefinition
 
     /// <summary>The rank definition for a 1-based rank number.</summary>
     public RankDefinition RankAt(int rank) => Ranks[rank - 1];
+
+    public string LocalizedDisplayName(string? language) => LocalizedText.Pick(DisplayNames, language, DisplayName);
+
+    public string? LocalizedFlavor(string? language) =>
+        Flavor == null && (Flavors == null || Flavors.Count == 0)
+            ? null
+            : LocalizedText.Pick(Flavors, language, Flavor ?? string.Empty);
+}
+
+internal static class LocalizedText
+{
+    public static string Pick(Dictionary<string, string>? values, string? language, string fallback)
+    {
+        if (values == null || values.Count == 0 || string.IsNullOrWhiteSpace(language))
+        {
+            return fallback;
+        }
+
+        string target = language!.Trim();
+        if (TryFind(values, target, out string? exact) && !string.IsNullOrWhiteSpace(exact))
+        {
+            return exact!;
+        }
+
+        int sep = target.IndexOfAny(new[] { '-', '_' });
+        if (sep > 0)
+        {
+            string baseTag = target.Substring(0, sep);
+            if (TryFind(values, baseTag, out string? shortMatch) && !string.IsNullOrWhiteSpace(shortMatch))
+            {
+                return shortMatch!;
+            }
+        }
+
+        if (TryFind(values, "fr", out string? fr) && !string.IsNullOrWhiteSpace(fr))
+        {
+            return fr!;
+        }
+
+        return fallback;
+    }
+
+    public static bool TryFind<T>(Dictionary<string, T> map, string key, out T value)
+    {
+        foreach (KeyValuePair<string, T> pair in map)
+        {
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = default!;
+        return false;
+    }
 }
 
 public sealed class FactionFile

@@ -40,6 +40,9 @@ public sealed class GenesisService
         _traits = new TraitPicker(data.Traits);
     }
 
+    /// <summary>Language code used for localized nicknames (fr or en).</summary>
+    public string Language { get; set; } = "fr";
+
     private WorldState State => _registry.State;
 
     /// <summary>
@@ -300,7 +303,7 @@ public sealed class GenesisService
         int traitCount = rank >= 2 ? _balance.TraitsForLieutenantOrAbove : _balance.TraitsForSoldier;
         return new Rival
         {
-            Name = _names.Generate(faction.Id, _rng[RngStream.Names], _registry.TakenNames()),
+            Name = _names.Generate(faction.Id, _rng[RngStream.Names], _registry.TakenNames(), Language),
             Kind = faction.Kind,
             FactionId = faction.Id,
             Rank = rank,

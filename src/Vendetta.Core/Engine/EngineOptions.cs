@@ -1,6 +1,6 @@
 namespace Vendetta.Core.Engine;
 
-/// <summary>The subsystems of vendetta.ini. Turning one off keeps the saved state intact.</summary>
+/// <summary>Runtime subsystem toggles (gta6.json modules). Turning one off keeps the saved state intact.</summary>
 public sealed class EngineOptions
 {
     public bool Genesis { get; set; } = true;
@@ -14,7 +14,13 @@ public sealed class EngineOptions
     /// <summary>Rivals talk (taunts.json).</summary>
     public bool Taunts { get; set; } = true;
 
-    /// <summary>Language of what the player reads from the core (taunts, trait names): fr or en.</summary>
+    /// <summary>Gameplay notifications (intro cards, births, outcomes, ready notice).</summary>
+    public bool Notifications { get; set; } = true;
+
+    /// <summary>In-game rival journal UI toggle (Phase 3).</summary>
+    public bool Journal { get; set; } = true;
+
+    /// <summary>Language of what the player reads from the core (taunts, trait, faction, rank, nickname): fr or en.</summary>
     public string Language { get; set; } = "fr";
 
     public void ApplyTo(VendettaEngine engine)
@@ -23,6 +29,7 @@ public sealed class EngineOptions
         engine.SimulationEnabled = Simulation;
         engine.Director.Enabled = Encounters;
         engine.Director.PoliceRivalEnabled = PoliceRival;
+        engine.Genesis.Language = Language;
         engine.Taunts.Enabled = Taunts;
         engine.Taunts.Language = Language;
         engine.Cards.Language = Language;

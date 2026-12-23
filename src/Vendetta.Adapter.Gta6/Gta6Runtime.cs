@@ -75,6 +75,12 @@ public sealed class Gta6Runtime
             Config.Preset = options.Preset;
         }
 
+        if (options.ForceAllModules)
+        {
+            Config.Modules = new ModuleToggles();
+            Config.Taunts = true;
+        }
+
         BalanceSettings balance = _data.Balance.Resolve(Config.Preset).Clone();
         options.TuneBalance?.Invoke(balance);
         _balance = balance;
@@ -86,12 +92,19 @@ public sealed class Gta6Runtime
         _saves = new SaveSlotWatcher(_fixedSlot == null ? Config.SavesFolder : string.Empty);
         _vendetta = new VendettaHost(_data, balance, new SaveStore(saveDirectory), GameId, seed.HasValue ? () => seed.Value : (Func<ulong>?)null);
         _vendetta.Options.Language = Config.Language;
+        _vendetta.Options.Genesis = Config.Modules.Genesis;
+        _vendetta.Options.Simulation = Config.Modules.Simulation;
+        _vendetta.Options.Encounters = Config.Modules.Encounters;
+        _vendetta.Options.PoliceRival = Config.Modules.PoliceRival && matcher.SpawnModels("law").Count > 0;
+        _vendetta.Options.Notifications = Config.Modules.Notifications;
+        _vendetta.Options.Journal = Config.Modules.Journal;
         _vendetta.Options.Taunts = Config.Taunts;
-        _vendetta.Options.PoliceRival = matcher.SpawnModels("law").Count > 0;
+        List<string> disabled = Config.Modules.DisabledNames();
         _host.Log("data loaded: preset " + Config.Preset + ", " + _data.Factions.Factions.Count + " factions, "
             + _data.Taunts.Lines.Count + " taunts (" + Config.Language + "), "
             + (_saves.Enabled ? "game saves watched in " + Config.SavesFolder : "game saves not watched (savesFolder empty)")
-            + (matcher.UnknownEnemyFaction != null ? ", unknown enemies counted as " + matcher.UnknownEnemyFaction : string.Empty));
+            + (matcher.UnknownEnemyFaction != null ? ", unknown enemies counted as " + matcher.UnknownEnemyFaction : string.Empty)
+            + (disabled.Count > 0 ? ", disabled: " + string.Join(", ", disabled) : string.Empty));
     }
 
     public Gta6Config Config { get; }
@@ -177,7 +190,7 @@ public sealed class Gta6Runtime
         catch (Exception ex)
         {
             host.Log("cannot start: " + ex.Message);
-            host.Notify("Vendetta : démarrage impossible (voir shvi.log)", 8000);
+            host.Notify(Texts.StartupFailed(), 8000);
             return -1;
         }
 
@@ -196,7 +209,7 @@ public sealed class Gta6Runtime
                 host.Log("error: " + ex);
                 if (errors >= MaxConsecutiveErrors)
                 {
-                    host.Notify("Vendetta s'arrête après trop d'erreurs (voir shvi.log)", 8000);
+                    host.Notify(Texts.StoppedAfterErrors(runtime.Config.Language), 8000);
                     abortedByErrors = true;
                     break;
                 }
@@ -224,7 +237,12 @@ public sealed class Gta6Runtime
             _bridge.Apply(snapshot);
             _saves.Poll();
             _lastSavePoll = snapshot.RealMilliseconds;
-            string slot = _fixedSlot ?? _saves.NewestSlot ?? SaveStore.DefaultSlot;
+            string slot = ResolveSlot(out SlotMatch? startMatch);
+            if (startMatch != null)
+            {
+                _host.Log("startup save match: slot " + startMatch.SlotKey + " (" + FormatMatch(startMatch) + ")");
+            }
+
             _vendetta.Start(_bridge, slot);
             _started = true;
             HostResult key = _host.Send(new HostCommand { Kind = CommandKind.SetStatusKey, I0 = (int)Config.StatusKeyCode }, 2000);
@@ -253,10 +271,13 @@ public sealed class Gta6Runtime
         {
             AnnounceReady(snapshot!);
             WatchLoads(snapshot!);
-            if ((snapshot!.Keys & HostKeys.Status) != 0)
-            {
-                ShowStatus();
-            }
+        }
+
+        // The plugin consumes key presses via exchange(0) on every snapshot read, so handle them even
+        // when the world snapshot sequence has not advanced yet.
+        if (snapshot != null && (snapshot.Keys & HostKeys.Status) != 0)
+        {
+            ShowStatus();
         }
 
         long now = _bridge.Now.RealMilliseconds;
@@ -338,8 +359,17 @@ public sealed class Gta6Runtime
                 if (!respawn && (moved || clockBack))
                 {
                     _saves.Poll();
-                    string slot = _fixedSlot ?? _saves.NewestSlot ?? SaveStore.DefaultSlot;
-                    _host.Log("game load seen (" + (moved ? "moved" : "clock went back") + "): slot " + slot + " assumed");
+                    string reason = moved ? "moved" : "clock went back";
+                    string slot = ResolveSlot(out SlotMatch? loadMatch);
+                    if (loadMatch != null)
+                    {
+                        _host.Log("game load seen (" + reason + "): matched slot " + loadMatch.SlotKey + " (" + FormatMatch(loadMatch) + ")");
+                    }
+                    else
+                    {
+                        _host.Log("game load seen (" + reason + "): no save matched clock/position, slot " + slot + " assumed");
+                    }
+
                     _bridge.Push(new GameLoaded { SlotKey = slot });
                 }
             }
@@ -349,6 +379,24 @@ public sealed class Gta6Runtime
             _storyBeforeLoading = _tracker.StoryActive;
         }
     }
+
+    private string ResolveSlot(out SlotMatch? match)
+    {
+        if (_fixedSlot != null)
+        {
+            match = null;
+            return _fixedSlot;
+        }
+
+        IReadOnlyCollection<string>? candidates = _saves.KnownSlots.Count > 0 ? _saves.KnownSlots : null;
+        match = _vendetta.IdentifySlot(_bridge, candidates, _saves.NewestSlot);
+        return match?.SlotKey ?? _saves.NewestSlot ?? SaveStore.DefaultSlot;
+    }
+
+    private static string FormatMatch(SlotMatch match) =>
+        match.MatchedByPosition
+            ? "distance " + Math.Round(match.PositionDistance) + " m, clock diff " + match.ClockMinutesDiff + " min"
+            : "clock only, diff " + match.ClockMinutesDiff + " min";
 
     private static int Compare(WorldSnapshot a, WorldSnapshot b)
     {
@@ -369,12 +417,16 @@ public sealed class Gta6Runtime
         int rivals = engine.Registry.LivingCount;
         int ready = engine.Registry.Living.Count(r => r.Status == RivalStatus.Active && r.AvailableFromDay <= modDay);
         ActiveEncounter? current = engine.Director.Current;
-        string encounter = current != null
-            ? "rencontre en cours avec " + Name(current.RivalId)
-            : "prochaine rencontre : " + Gate(engine.Director.LastDecision?.BlockedBy);
-        string text = "Vendetta : " + rivals + " rivaux (" + ready + " disponibles), jour " + modDay + ", " + encounter
-            + (_tracker.StoryActive ? ", histoire en cours" : string.Empty) + (_tracker.Masked ? ", masqué" : string.Empty)
-            + ", " + _tracker.Character;
+        string text = Texts.Status(
+            rivals,
+            ready,
+            modDay,
+            current != null ? Name(current.RivalId) : null,
+            engine.Director.LastDecision?.BlockedBy,
+            _tracker.StoryActive,
+            _tracker.Masked,
+            _tracker.Character,
+            Config.Language);
         _host.Notify(text, 8000);
         _host.Log("status: " + text);
         if (_bridge.Snapshot != null)
@@ -383,35 +435,7 @@ public sealed class Gta6Runtime
         }
     }
 
-    internal static string Gate(DirectorGate? gate)
-    {
-        switch (gate)
-        {
-            case null:
-                return "pas encore évaluée";
-            case DirectorGate.None:
-                return "lancée";
-            case DirectorGate.Story:
-                return "attend la fin de l'histoire";
-            case DirectorGate.Warmup:
-                return "échauffement";
-            case DirectorGate.Cooldown:
-                return "pause entre deux rencontres";
-            case DirectorGate.HourlyBudget:
-                return "assez de rencontres pour cette heure";
-            case DirectorGate.Location:
-                return "lieu ou déplacement exclu";
-            case DirectorGate.SpawnDelay:
-            case DirectorGate.NoSpawnPoint:
-                return "pas de point d'apparition";
-            case DirectorGate.NoCandidate:
-                return "aucun rival prêt";
-            case DirectorGate.SpawnRefused:
-                return "apparition refusée";
-            default:
-                return gate.Value.ToString();
-        }
-    }
+    internal static string Gate(DirectorGate? gate) => Texts.Gate(gate, "fr");
 
     /// <summary>Notifies "Vendetta prêt" once the player has been in control for a moment.</summary>
     private void AnnounceReady(WorldSnapshot s)
@@ -437,13 +461,21 @@ public sealed class Gta6Runtime
         if (s.RealMilliseconds - _inGameSinceMs >= ReadyDelayMilliseconds)
         {
             _readyPending = false;
-            _host.Notify(Texts.Ready(_vendetta.SlotKey, _vendetta.Engine?.Registry.LivingCount ?? 0), 10000);
+            if (Config.Modules.Notifications)
+            {
+                _host.Notify(Texts.Ready(_vendetta.SlotKey, _vendetta.Engine?.Registry.LivingCount ?? 0, Config.Language), 10000);
+            }
         }
     }
 
     /// <summary>Why a finished fight made no rival, fighter by fighter, for the log.</summary>
     private string ExplainNoRival(CombatResolved fight)
     {
+        if (_vendetta.Engine != null && !_vendetta.Engine.GenesisEnabled)
+        {
+            return "genesis disabled";
+        }
+
         if (_bridge.IsStoryContentActive)
         {
             return "mission or scene in progress";
@@ -506,11 +538,11 @@ public sealed class Gta6Runtime
                 case RivalCreated created:
                 {
                     Rival rival = created.Result.Rival;
-                    string faction = _data.Faction(rival.FactionId)?.DisplayName ?? rival.FactionId;
+                    string faction = _data.Faction(rival.FactionId)?.LocalizedDisplayName(Config.Language) ?? rival.FactionId;
                     _host.Log("rival created: " + rival.Name + " (" + faction + ", rank " + rival.Rank + ", " + created.Result.Path + ")");
                     _bridge.Keep(rival.Id, created.Result.SourcePed, _vendetta.SlotKey);
-                    string? text = Texts.RivalCreated(created, faction);
-                    if (text != null)
+                    string? text = Texts.RivalCreated(created, faction, Config.Language);
+                    if (text != null && Config.Modules.Notifications)
                     {
                         _host.Notify(text, 6000);
                     }
@@ -527,8 +559,8 @@ public sealed class Gta6Runtime
                     EncounterReport report = ended.Report;
                     _host.Log("encounter ended: " + Name(report.RivalId) + ", " + report.Outcome
                         + (report.AbandonReason == AbandonReason.None ? string.Empty : " (" + report.AbandonReason + ")"));
-                    string? text = Texts.EncounterEnded(report, Name(report.RivalId));
-                    if (text != null)
+                    string? text = Texts.EncounterEnded(report, Name(report.RivalId), Config.Language);
+                    if (text != null && Config.Modules.Notifications)
                     {
                         _host.Notify(text, 6000);
                     }
@@ -547,10 +579,13 @@ public sealed class Gta6Runtime
                 case PersistenceNotice notice:
                 {
                     _host.Log("save: " + notice.Message);
-                    string? text = Texts.Notice(notice, _vendetta.SlotKey);
-                    if (text != null)
+                    if (Config.Modules.Notifications || IsCriticalNotice(notice.Kind))
                     {
-                        _host.Notify(text, 6000);
+                        string? text = Texts.Notice(notice, _vendetta.SlotKey, Config.Language);
+                        if (text != null)
+                        {
+                            _host.Notify(text, 6000);
+                        }
                     }
 
                     break;
@@ -559,7 +594,13 @@ public sealed class Gta6Runtime
         }
     }
 
-    private string Name(int rivalId) => _vendetta.Engine?.Registry.Find(rivalId)?.Name.ToString() ?? "ton rival";
+    private static bool IsCriticalNotice(NoticeKind kind) =>
+        kind == NoticeKind.SaveFailed
+        || kind == NoticeKind.SaveDamaged
+        || kind == NoticeKind.BackupRestored
+        || kind == NoticeKind.NewerSave;
+
+    private string Name(int rivalId) => _vendetta.Engine?.Registry.Find(rivalId)?.Name.ToString() ?? Texts.FallbackRivalName(Config.Language);
 }
 
 /// <summary>How a runtime differs from the normal mod (the self-test and the in-game test).</summary>
@@ -579,4 +620,9 @@ public sealed class RuntimeOptions
     /// in-game test use "test", whatever the player chose.
     /// </summary>
     public string? Preset { get; set; }
+
+    /// <summary>
+    /// Forces every module toggle and taunts on, ignoring gta6.json. Used by the self-test and the in-game test.
+    /// </summary>
+    public bool ForceAllModules { get; set; }
 }

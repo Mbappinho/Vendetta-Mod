@@ -21,6 +21,24 @@ cmake --build build/vise --config Release
 ctest --test-dir build/vise -C Release --output-on-failure
 ```
 
+## Configuration (`vendetta/data/gta6.json`)
+
+Key settings (all existing files without `modules` remain compatible — missing toggles default to `true`):
+
+| Field | Default | Role |
+| --- | --- | --- |
+| `preset` | `normal` | Balance preset from `balance.json` (`normal`, `light`, `intense`, `test`). |
+| `savesFolder` | empty | Game `saves` folder (`SARC00NN` subdirectories). Empty uses a single `default` slot. |
+| `language` | `fr` | In-game language: `fr` or `en` (notifications, intro cards, status, traits, ranks, nicknames, taunts). |
+| `taunts` | `true` | Rivals speak in subtitles via `VISE::_SHOW_SUBTITLE`. |
+| `statusKey` | `F7` | Key showing the mod status (`F1`–`F24` or hex virtual-key code). |
+| `modules.genesis` | `true` | Create new rivals from surviving/killer enemies and chases. |
+| `modules.simulation` | `true` | Daily and partial offscreen simulation ticks. |
+| `modules.encounters` | `true` | Encounter director returns (`false` pauses encounters without losing state). |
+| `modules.policeRival` | `true` | Rival cop genesis (also requires non-empty `law.spawnModels`). |
+| `modules.notifications` | `true` | Gameplay toasts (ready, births, intro cards, outcomes). Manual `F7` status and critical save/startup errors remain visible. |
+| `modules.journal` | `true` | Reserved toggle for the upcoming in-game rival journal UI (Phase 3). |
+
 ## Layout when installed
 
 ```

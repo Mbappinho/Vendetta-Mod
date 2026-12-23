@@ -1,7 +1,7 @@
 # Vendetta — Roadmap
 
 ![Release](https://img.shields.io/badge/release-v0.2.0_pre--release-0ea5e9?style=flat-square)
-![Active Phase](https://img.shields.io/badge/active-Phase_0_Foundation-22c55e?style=flat-square)
+![Active Phase](https://img.shields.io/badge/active-Phase_1_World_Presence-2563eb?style=flat-square)
 ![Simulator](https://img.shields.io/badge/simulator-16%2F16_invariants-16a34a?style=flat-square)
 ![Game Build](https://img.shields.io/badge/GTA_6-1.0.2.1_(1794606036)-64748b?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-f59e0b?style=flat-square)
@@ -43,8 +43,8 @@ flowchart LR
 
 | Phase | Target | Focus | Progress | Layers | Status |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 0** | `v0.2.x` | Reliability, official VISE plugin, save matching, crash log, FR/EN data, modular config | `███░░░░░░░` 33% (3/9) | `Core` `Adapter` `Plugin` `Data` | 🟢 In progress |
-| **Phase 1** | `v0.3` | Map blips, real gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% (0/5) | `Plugin` `Adapter` `Data` `Core` | 🔵 Next |
+| **Phase 0** | `v0.2.x` | Reliability, official VISE plugin, save matching, crash log, FR/EN data, modular config | `██████████` 100% (9/9) | `Core` `Adapter` `Plugin` `Data` | ✅ Done |
+| **Phase 1** | `v0.3` | Map blips, real gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% (0/5) | `Plugin` `Adapter` `Data` `Core` | 🟢 Next |
 | **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, survival weight, unmasking | `░░░░░░░░░░` 0% (0/5) | `Core` `Sim` `Adapter` `Plugin` | 🟣 Planned |
 | **Phase 3** | `v0.5` | In-game rival journal, hierarchy view, hunt board | `░░░░░░░░░░` 0% (0/3) | `UI` `Adapter` `Core` | 🟣 Planned |
 | **Phase 4** | `v0.6` | Rival links, delayed news, tactical adaptation, interrogation | `░░░░░░░░░░` 0% (0/5) | `Core` `Sim` `Adapter` `Plugin` | 🟣 Planned |
@@ -86,23 +86,23 @@ flowchart TB
 
 ## Phase 0 — Foundation & Reliability (`v0.2.x`)
 
-**Status:** 🟢 In progress · `███░░░░░░░` 33% (3/9)
+**Status:** ✅ Done · `██████████` 100% (9/9)
 
 > Lock down stability, save correctness, bilingual data and runtime toggles before adding new world mechanics.
 
 - [x] **Reliability audit** `Core` `Adapter` `Plugin` `Data` — Core, GTA 6 adapter, NativeAOT, C++ plugin and tooling fixes (`Vendetta-Mod` PR #3, 2026-12-21).
 - [x] **Boss grudge & `light` preset fix** `Core` `Data` — Opening and replacement gang bosses gain initial hate and a memory when a lieutenant falls; `light` preset `desireThreshold` lowered (`45` → `35`).
 - [x] **Official VISE plugin (`adapters/vise-gta6`)** `Adapter` `Plugin` — Thin C++20 VISE plugin (`vendetta_vise.asi`, ABI 1.4+, MIT v0.9.7 headers) backed by the exact same `Vendetta.Native.dll` (ABI 4), verified 12/12 in game on VISE v0.9.7 (2026-12-22). Legacy ScriptHook VI plugin (`adapters/gta6`) is frozen at ABI 4.
-- [ ] **Save identification by clock + position** `Core` `Adapter` — Store player coordinates alongside each save slot so loading an older game save selects the matching Vendetta world instead of assuming the most recently written slot.
-- [ ] **Memory-mapped crash log** `Plugin` — Keep a small ring buffer of recent native calls that survives hard crashes or freezes and reports the last activity on next launch.
-- [ ] **Full startup native check & runtime self-checks** `Plugin` `Adapter` — Separate required vs optional natives at startup and disable only dependent features when an optional native is missing.
-- [ ] **Online session guard (H12)** `Plugin` — Refuse to start outside single-player once verified in game.
-- [ ] **Complete FR/EN localization** `Adapter` `Data` — Translate adapter UI texts (`Texts`), ranks, nicknames and faction flavor into English alongside French.
-- [ ] **Modular configuration (`vendetta.ini` / config toggles)** `Adapter` `Core` — Runtime switches for genesis, simulation, encounters, rival cop, notifications and journal.
+- [x] **Save identification by clock + position** `Core` `Adapter` — `SaveFile` records finite player coordinates (`playerX`/`playerY`/`playerZ`), `SaveStore.ListFingerprints` scans valid saves without throwing, and `VendettaHost.IdentifySlot` + `Gta6Runtime` pick the matching slot at startup and after loading screens (positioned match ≤ 100 m / ≤ 20 min, legacy clock-only fallback ≤ 5 min, newest save fallback).
+- [x] **Memory-mapped crash log** `Plugin` — 4 KB memory-mapped ring buffer (`adapters/vise-gta6/src/crash_ring.hpp`, `vendetta/crash-ring.bin`) recording recent native calls, commands and lifecycle markers; reports unclean shutdowns on next launch in `vise.log`.
+- [x] **Full startup native check & runtime self-checks** `Plugin` `Adapter` — Separates 12 required natives (gates core startup) from optional ones (disables only dependent features), verified by automated CTest runs in `vise_sim`.
+- [x] **Online session guard (H12)** `Plugin` — Refuses to start (and stops within ~2 s mid-session) when `NETWORK_GET_ENTITY_IS_NETWORKED`, `NETWORK_IS_IN_TUTORIAL_SESSION` or another active `NETWORK_IS_PLAYER_ACTIVE` slot is detected.
+- [x] **Complete FR/EN localization** `Adapter` `Data` — Bilingual FR/EN `Texts` (cards, notifications, status, gates, error alerts without hardcoded hook log names), `data/factions.json` (`displayNames`, `flavors`, rank `names`), and `data/names.json` (`nicknamesByLanguage`), wired through `EngineOptions.Language` to `GenesisService`, `RivalCardBuilder`, `TauntDirector`, `Gta6Bridge`, and `Gta6Runtime`.
+- [x] **Modular configuration (`gta6.json` `modules` toggles)** `Adapter` `Core` — Runtime switches under `modules` (`genesis`, `simulation`, `encounters`, `policeRival`, `notifications`, `journal`, all defaulting to `true` and preserving saved state). Critical save/startup errors and manual `F7` status stay visible when `notifications` is off; `RuntimeOptions.ForceAllModules` keeps `SelfTest` and `InGameTest` deterministic.
 
 ## Phase 1 — World Presence (`v0.3`)
 
-**Status:** 🔵 Next · `░░░░░░░░░░` 0% (0/5)
+**Status:** 🟢 Next · `░░░░░░░░░░` 0% (0/5)
 
 > Give rivals a clear physical footprint on the map, on the roads and inside authentic street factions.
 

@@ -46,11 +46,12 @@ Common mistake: placing `vendetta_vise.asi` inside `plugins\Vendetta-vise-gta6\`
 Open `plugins\vendetta\data\gta6.json` with Notepad:
 
 - `"savesFolder"`: the game's save folder, the one that holds folders named `SARC0000`, `SARC0001`… With it, Vendetta keeps **one story per save slot**. Write the path with `/` or double backslashes, for example `"D:/Games/GTA6/saves"`. Left empty, there is one single story for all your saves.
-- `"language"`: `"fr"` or `"en"` for what rivals say. (The mod's other messages are in French for now.)
+- `"language"`: `"fr"` or `"en"` for all in-game texts (notifications, intro cards, status, traits, ranks, nicknames and rivals' lines).
 - `"preset"`: `"normal"` to play. `"test"` makes rivals come back within minutes, to check that everything works.
+- `"modules"`: optional toggles (`genesis`, `simulation`, `encounters`, `policeRival`, `notifications`, `journal`, all `true` by default) to disable individual subsystems without losing saved state.
 - `"statusKey"`: the key that shows the mod's status, `F7` by default.
 
-See [the full list of settings](../adapters/gta6/README.md#settings-vendettadatagta6json).
+See [adapters/vise-gta6/README.md](../adapters/vise-gta6/README.md#configuration-vendettadatagta6json) and [the full list of settings](../adapters/gta6/README.md#settings-vendettadatagta6json).
 
 ### 5. Play
 

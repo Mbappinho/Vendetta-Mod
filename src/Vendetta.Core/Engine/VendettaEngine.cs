@@ -80,10 +80,13 @@ public sealed class VendettaEngine
     /// <summary>
     /// A new playthrough: fresh state, master seed, and one opening boss per gang (H3).
     /// </summary>
-    public static VendettaEngine NewGame(GameData data, BalanceSettings balance, ulong masterSeed, int day)
+    public static VendettaEngine NewGame(GameData data, BalanceSettings balance, ulong masterSeed, int day, string language = "fr")
     {
         var state = new WorldState { MasterSeed = masterSeed, CurrentDay = day };
         var engine = new VendettaEngine(data, balance, state);
+        engine.Genesis.Language = language;
+        engine.Taunts.Language = language;
+        engine.Cards.Language = language;
         foreach (GenesisResult boss in engine.Genesis.CreateOpeningBosses(day))
         {
             engine._outbox.Add(new RivalCreated(boss) { At = new GameClock(day, 0, 0) });

@@ -27,6 +27,10 @@ public sealed class SaveSlotWatcher
     /// <summary>The slot saved last, or null (no folder, or no save in it).</summary>
     public string? NewestSlot { get; private set; }
 
+    /// <summary>Slots seen in the game's save folder during the latest scan.</summary>
+    public IReadOnlyCollection<string> KnownSlots =>
+        _known == null ? (IReadOnlyCollection<string>)Array.Empty<string>() : _known.Keys;
+
     public string? LastError { get; private set; }
 
     /// <summary>Slots saved since the previous call, oldest first. The first call only takes stock.</summary>

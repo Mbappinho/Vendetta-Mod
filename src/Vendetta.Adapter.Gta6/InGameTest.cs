@@ -107,6 +107,7 @@ public sealed class InGameTest
             Seed = SelfTest.Seed,
             FixedSlot = Slot,
             Preset = SelfTest.TestPreset,
+            ForceAllModules = true,
             TuneBalance = Tune,
         });
         _runtime.EventSeen += OnEvent;
