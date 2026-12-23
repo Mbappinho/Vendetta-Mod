@@ -22,6 +22,12 @@ public sealed class Gta6Bridge : IGameBridge
     /// <summary>A ped the plugin made is trusted to exist this long before it shows in a snapshot.</summary>
     public const long SpawnGraceMilliseconds = 5000;
 
+    /// <summary>
+    /// A kept ped just brought back from hiding ignores stale low-health snapshots until a newer snapshot
+    /// reports restored health, or for at most this long (covers a watch fiber tick lagging behind Bring).
+    /// </summary>
+    public const long BringGraceMilliseconds = 1500;
+
     /// <summary>A delete is ordered again if the ped is still there this long after.</summary>
     public const long DeleteRetryMilliseconds = 30000;
 
@@ -192,6 +198,19 @@ public sealed class Gta6Bridge : IGameBridge
         }
 
         _modPeds.TryGetValue(ped.Value, out ModPed? mod);
+        if (mod != null && mod.AwaitingFreshHealth && Snapshot != null && Snapshot.Sequence <= mod.SpawnedSequence)
+        {
+            return new PedInfo
+            {
+                Handle = ped,
+                IsAlive = true,
+                FactionId = mod.FactionId,
+                HealthRatio = 1f,
+                Position = mod.SpawnPosition,
+                ModelKey = mod.ModelKey,
+            };
+        }
+
         PedSnapshot? seen = Snapshot?.Find(ped.Value) ?? (mod == null ? _tracker.LastSeenFighter(ped.Value) : null);
         if (seen != null)
         {
@@ -537,12 +556,23 @@ public sealed class Gta6Bridge : IGameBridge
                 continue;
             }
 
-            if (mod.KeptRivalId.HasValue && !seen.IsAlive && _kept.Remove(mod.KeptRivalId.Value))
+            bool staleBringSnapshot = mod.AwaitingFreshHealth && s.Sequence <= mod.SpawnedSequence;
+            if (mod.AwaitingFreshHealth && s.Sequence > mod.SpawnedSequence)
+            {
+                if (!mod.FleeHealthRatio.HasValue
+                    || (seen.IsAlive && seen.Health >= mod.FleeHealthRatio.Value)
+                    || now - mod.SpawnedMs >= BringGraceMilliseconds)
+                {
+                    mod.AwaitingFreshHealth = false;
+                }
+            }
+
+            if (!staleBringSnapshot && mod.KeptRivalId.HasValue && !seen.IsAlive && _kept.Remove(mod.KeptRivalId.Value))
             {
                 _host.Log("rival " + mod.KeptRivalId.Value + ": his own ped " + mod.Id + " died");
             }
 
-            if (seen.IsAlive && !mod.Releasing && !mod.FleeOrdered && mod.FleeHealthRatio.HasValue && seen.Health < mod.FleeHealthRatio.Value)
+            if (seen.IsAlive && !mod.Releasing && !mod.FleeOrdered && !mod.AwaitingFreshHealth && mod.FleeHealthRatio.HasValue && seen.Health < mod.FleeHealthRatio.Value)
             {
                 mod.FleeOrdered = true;
                 _host.Send(new HostCommand { Kind = CommandKind.Flee, Ped = mod.Id }, 0);
@@ -718,6 +748,8 @@ public sealed class Gta6Bridge : IGameBridge
         var mod = new ModPed(kept.PedId, request.FactionId, _matcher.SpawnableName(modelKey) ?? rivalModel, _now.RealMilliseconds, request.Position)
         {
             KeptRivalId = request.RivalId,
+            SpawnedSequence = Snapshot?.Sequence ?? 0,
+            AwaitingFreshHealth = true,
         };
         _modPeds[mod.Id] = mod;
         return mod;
@@ -742,7 +774,10 @@ public sealed class Gta6Bridge : IGameBridge
             return null;
         }
 
-        var mod = new ModPed(result.Ped, factionId, modelName, _now.RealMilliseconds, position);
+        var mod = new ModPed(result.Ped, factionId, modelName, _now.RealMilliseconds, position)
+        {
+            SpawnedSequence = Snapshot?.Sequence ?? 0,
+        };
         _modPeds[mod.Id] = mod;
         return mod;
     }
@@ -771,6 +806,10 @@ public sealed class Gta6Bridge : IGameBridge
         public long SpawnedMs { get; }
 
         public Vec3 SpawnPosition { get; }
+
+        public uint SpawnedSequence { get; set; }
+
+        public bool AwaitingFreshHealth { get; set; }
 
         public double? FleeHealthRatio { get; set; }
 

@@ -43,7 +43,7 @@ flowchart LR
 
 | Phase | Target | Focus | Progress | Layers | Status |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 0** | `v0.2.x` | Reliability, save matching, crash log, FR/EN data, modular config | `██░░░░░░░░` 22% (2/9) | `Core` `Adapter` `Plugin` `Data` | 🟢 In progress |
+| **Phase 0** | `v0.2.x` | Reliability, official VISE plugin, save matching, crash log, FR/EN data, modular config | `███░░░░░░░` 33% (3/9) | `Core` `Adapter` `Plugin` `Data` | 🟢 In progress |
 | **Phase 1** | `v0.3` | Map blips, real gang groups, weapons, zones, vehicles, rival cop | `░░░░░░░░░░` 0% (0/5) | `Plugin` `Adapter` `Data` `Core` | 🔵 Next |
 | **Phase 2** | `v0.4` | Anatomical wound zones, decisive kills, survival weight, unmasking | `░░░░░░░░░░` 0% (0/5) | `Core` `Sim` `Adapter` `Plugin` | 🟣 Planned |
 | **Phase 3** | `v0.5` | In-game rival journal, hierarchy view, hunt board | `░░░░░░░░░░` 0% (0/3) | `UI` `Adapter` `Core` | 🟣 Planned |
@@ -86,13 +86,13 @@ flowchart TB
 
 ## Phase 0 — Foundation & Reliability (`v0.2.x`)
 
-**Status:** 🟢 In progress · `██░░░░░░░░` 22% (2/9)
+**Status:** 🟢 In progress · `███░░░░░░░` 33% (3/9)
 
 > Lock down stability, save correctness, bilingual data and runtime toggles before adding new world mechanics.
 
 - [x] **Reliability audit** `Core` `Adapter` `Plugin` `Data` — Core, GTA 6 adapter, NativeAOT, C++ plugin and tooling fixes (`Vendetta-Mod` PR #3, 2026-12-21).
 - [x] **Boss grudge & `light` preset fix** `Core` `Data` — Opening and replacement gang bosses gain initial hate and a memory when a lieutenant falls; `light` preset `desireThreshold` lowered (`45` → `35`).
-- [ ] **Alternative script hook integration** `Adapter` `Plugin` — Wait for community PR #2 updates or evaluate a thin C++ plugin backed by `Vendetta.Native.dll` (ABI 4) to avoid duplicating adapter logic.
+- [x] **Official VISE plugin (`adapters/vise-gta6`)** `Adapter` `Plugin` — Thin C++20 VISE plugin (`vendetta_vise.asi`, ABI 1.4+, MIT v0.9.7 headers) backed by the exact same `Vendetta.Native.dll` (ABI 4), verified 12/12 in game on VISE v0.9.7 (2026-12-22). Legacy ScriptHook VI plugin (`adapters/gta6`) is frozen at ABI 4.
 - [ ] **Save identification by clock + position** `Core` `Adapter` — Store player coordinates alongside each save slot so loading an older game save selects the matching Vendetta world instead of assuming the most recently written slot.
 - [ ] **Memory-mapped crash log** `Plugin` — Keep a small ring buffer of recent native calls that survives hard crashes or freezes and reports the last activity on next launch.
 - [ ] **Full startup native check & runtime self-checks** `Plugin` `Adapter` — Separate required vs optional natives at startup and disable only dependent features when an optional native is missing.
