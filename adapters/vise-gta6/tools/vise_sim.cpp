@@ -123,11 +123,14 @@ vise_status_t VISE_CALL HostInvokeNative(void*, std::uint64_t hash, vise_native_
     };
 
     if (hash == N::PLAYER::PLAYER_PED_ID) retHandle(1u, 1u);
-    else if (hash == N::PLAYER::PLAYER_ID) retI32(0);
+    else if (hash == N::PLAYER::PLAYER_ID) retI32(1);
     else if (hash == N::PLAYER::IS_PLAYER_PLAYING) retBool(true);
     else if (hash == N::NETWORK::NETWORK_GET_ENTITY_IS_NETWORKED) retBool(g_simOnline);
     else if (hash == N::NETWORK::NETWORK_IS_IN_TUTORIAL_SESSION) retBool(false);
-    else if (hash == N::NETWORK::NETWORK_IS_PLAYER_ACTIVE) retBool(false);
+    else if (hash == N::NETWORK::NETWORK_IS_PLAYER_ACTIVE) {
+        const std::int32_t idx = ctx->arg_count > 0 ? static_cast<std::int32_t>(ctx->args[0]) : -1;
+        retBool(idx == 0 || (g_simOnline && idx == 1));
+    }
     else if (hash == N::CAMERA::IS_GAMEPLAY_CAM_RENDERING) retBool(true);
     else if (hash == N::ENTITY::DOES_ENTITY_EXIST) retBool(true);
     else if (hash == N::ENTITY::GET_ENTITY_COORDS) retVec3(100.0f, 200.0f, 30.0f);
