@@ -322,7 +322,7 @@ struct Optional {
          wander = true, inWater = true, inAir = true, damagedBy = true, inCombat = true, armed = true,
          accuracy = true, maxHealth = true, setHealth = true, invincible = true, isPed = true,
          keep = true, camera = true, missionFlag = true,
-         netEntity = true, netTutorial = true, netPlayerActive = true, playerId = true;
+         netEntity = true, netTutorial = true, netPlayerActive = true;
 };
 Optional g_has;
 
@@ -384,7 +384,6 @@ bool CheckNatives() {
         {"NETWORK::NETWORK_GET_ENTITY_IS_NETWORKED", &g_has.netEntity},
         {"NETWORK::NETWORK_IS_IN_TUTORIAL_SESSION", &g_has.netTutorial},
         {"NETWORK::NETWORK_IS_PLAYER_ACTIVE", &g_has.netPlayerActive},
-        {"PLAYER::PLAYER_ID", &g_has.playerId},
     };
     std::string missing;
     for (const Item& item : items) {
@@ -436,12 +435,15 @@ bool IsOnlineSession(const char*& reason) {
         reason = "tutorial session active";
         return true;
     }
-    if (g_has.netPlayerActive && g_has.playerId) {
-        const std::int32_t localId = CallI32(N::PLAYER::PLAYER_ID);
+    if (g_has.netPlayerActive) {
+        int activePlayers = 0;
         for (std::int32_t i = 0; i < 32; ++i) {
-            if (i != localId && CallBool(N::NETWORK::NETWORK_IS_PLAYER_ACTIVE, i)) {
-                reason = "remote network player active";
-                return true;
+            if (CallBool(N::NETWORK::NETWORK_IS_PLAYER_ACTIVE, i)) {
+                ++activePlayers;
+                if (activePlayers > 1) {
+                    reason = "remote network player active";
+                    return true;
+                }
             }
         }
     }
